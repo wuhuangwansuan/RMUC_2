@@ -70,23 +70,46 @@ void LoamInterfaceNode::odometryCallback(const nav_msgs::msg::Odometry::ConstSha
         base_frame_, lidar_frame_, msg->header.stamp, rclcpp::Duration::from_seconds(0.5));
       tf2::Transform tf_base_frame_to_lidar;
       tf2::fromMsg(tf_stamped.transform, tf_base_frame_to_lidar);
+      // T_odom_lidar_odom: `lidar_odom` is the raw LIO world, whose axes follow the tilted
+      // LiDAR/IMU body frame. Multiplying by base<-lidar maps that world onto a gravity aligned
+      // `odom` whose origin/orientation is the base frame at start-up.
       tf_odom_to_lidar_odom_ = tf_base_frame_to_lidar;
       base_frame_to_lidar_initialized_ = true;
     } catch (tf2::TransformException & ex) {
       RCLCPP_WARN(this->get_logger(), "TF lookup failed: %s Retrying...", ex.what());
       return;
     }
+
+    // `msg->pose` is the pose of msg->child_frame_id (the LIO body/IMU frame), which is
+    // not exactly `lidar_frame_`; correct for the LiDAR-IMU extrinsic if it is known.
+    tf_body_to_lidar_ = tf2::Transform::getIdentity();
+    if (!msg->child_frame_id.empty() && msg->child_frame_id != lidar_frame_) {
+      try {
+        auto tf_stamped = tf_buffer_->lookupTransform(
+          msg->child_frame_id, lidar_frame_, msg->header.stamp,
+          rclcpp::Duration::from_seconds(0.5));
+        tf2::fromMsg(tf_stamped.transform, tf_body_to_lidar_);
+      } catch (tf2::TransformException & ex) {
+        RCLCPP_WARN(
+          this->get_logger(), "TF lookup %s <- %s failed: %s Treating them as coincident.",
+          msg->child_frame_id.c_str(), lidar_frame_.c_str(), ex.what());
+      }
+    }
   }
 
-  // Transform the odometry_msg (based lidar_odom) to the odom frame
+  // Transform the odometry_msg (based lidar_odom) to the odom frame.
+  // tf_odom_to_lidar_odom_ changes the *world* frame, so it multiplies on the left; adding its
+  // inverse on the right would produce the base pose in odom, which the downstream
+  // sensor_scan_generation node applies itself (it composes lidar<-base on top of this message).
   tf2::Transform tf_lidar_odom_to_lidar;
   tf2::fromMsg(msg->pose.pose, tf_lidar_odom_to_lidar);
-  tf2::Transform tf_odom_to_lidar = tf_odom_to_lidar_odom_ * tf_lidar_odom_to_lidar;
+  tf2::Transform tf_odom_to_lidar =
+    tf_odom_to_lidar_odom_ * tf_lidar_odom_to_lidar * tf_body_to_lidar_;
 
   nav_msgs::msg::Odometry out;
   out.header.stamp = msg->header.stamp;
   out.header.frame_id = odom_frame_;
-  out.child_frame_id = base_frame_;//这里的里程计应该已经换算到base_footprint在odom系下了。所以将师长的lidar_frame_改为base_frame_
+  out.child_frame_id = lidar_frame_;
 
   const auto & origin = tf_odom_to_lidar.getOrigin();
   out.pose.pose.position.x = origin.x();

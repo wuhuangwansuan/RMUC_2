@@ -50,12 +50,13 @@ def generate_launch_description():
         )
 
     # 注意: base_footprint -> right_lidar / left_lidar 两条外参不再在这里发布。
-    # 它已统一由 pb2025_robot_description 的 URDF (`simulation_robot.sdf.xmacro`
-    # 里两处 `livox_link`) 经 robot_state_publisher 提供，仿真和实车共用同一份数值。
+    # 它已统一由 pb2025_robot_description 的 URDF 经 robot_state_publisher 提供：
+    # 实车见 `real_bot.sdf.xmacro` 的 right_lidar/left_lidar joint，
+    # 仿真见 `simulation_robot.sdf.xmacro` 的 livox_link。
     # 若在这里再发一次，同一个父子帧会有两个发布者，tf_static 后到者覆盖，
     # 只改一边（例如重新标定只改这里）就会导致 TF 来回跳变。
     #
-    # 外参标定记录（改外参请改 URDF 里对应的 `livox_link pose`）：
+    # 外参标定记录（改实车外参请改 `real_bot.sdf.xmacro` 里对应 joint pose）：
     #   left_lidar 由 right_lidar 关于 base_footprint 的 y = 0 平面精确镜像得到：
     #     (x, -y, z)，两个安装位 y = -/+178.97 mm，间距 357.94 mm；
     #     姿态镜像 rpy -> (-roll, pitch, -yaw)，再叠加两项实测修正：
@@ -68,6 +69,13 @@ def generate_launch_description():
     #     roll / pitch 由 GX_test_show.pcd 的地面平面标定：该点云在 right_lidar 系下
     #     地面法向 n = [-0.807707, 0.351012, 0.473709]，解 R @ n = e_z 可精确摆平
     #     （残差 0.00003 度）；yaw 为假设值（地平面无法约束绕竖直轴旋转）。
+    #
+    # 双雷达装配体整体修正：绕 base_footprint +x 轴滚转 -1.000 度后，
+    #   实车外参更新为：
+    #     right_lidar: xyz = (-0.14820, -0.17139, 0.43557),
+    #                  rpy = (0.622117, 0.925473, -1.016125)
+    #     left_lidar:  xyz = (-0.14820,  0.18649, 0.42932),
+    #                  rpy = (-0.667666, 0.970576, 1.040224)
 
     # FAST-LIO extrinsic is defined as T_imu_lidar, so publish the inverse here:
     # right_lidar -> imu_link

@@ -53,6 +53,7 @@ private:
 
   bool base_frame_to_lidar_initialized_;
   tf2::Transform tf_odom_to_lidar_odom_;
+  tf2::Transform tf_body_to_lidar_;
 };
 
 }  // namespace loam_interface

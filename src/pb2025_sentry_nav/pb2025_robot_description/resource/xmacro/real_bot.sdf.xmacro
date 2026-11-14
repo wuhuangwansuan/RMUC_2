@@ -111,11 +111,11 @@
         </link>
 
         <!-- ================= 右雷达 (151) ================= -->
-        <!-- 位置取自机械图纸: x = -148.20 mm, y = -178.97 mm, z = 432.51 mm (量至光学中心) -->
-        <!-- roll / pitch 由 GX_test_show.pcd 地平面标定: 地面法向 n = [-0.807707, 0.351012, 0.473709] -->
-        <!-- yaw 为假设值 (地平面无法约束绕竖直轴旋转) -->
+        <!-- 基础外参: x = -148.20 mm, y = -178.97 mm, z = 432.51 mm (量至光学中心); -->
+        <!-- roll / pitch 由 GX_test_show.pcd 地平面标定, yaw 为假设值 -->
+        <!-- 叠加双雷达装配体整体修正: 绕 base_footprint +x 轴滚转 -1.000 度 -->
         <joint name="right_lidar_joint" type="fixed">
-            <pose relative_to="base_footprint">-0.14820 -0.17897 0.43251 0.637708 0.940252 -1.0036</pose>
+            <pose relative_to="base_footprint">-0.14820 -0.17139 0.43557 0.622117 0.925473 -1.016125</pose>
             <parent>base_footprint</parent>
             <child>right_lidar</child>
         </joint>
@@ -129,8 +129,9 @@
         <!-- 由 151 安装位关于 y = 0 平面镜像: (x, -y, z), 间距 357.94 mm -->
         <!-- 姿态镜像 rpy -> (-roll, pitch, -yaw) 后叠加两项实测修正: -->
         <!--   +3.500 度 yaw (真实装配的相对偏航误差); 绕 base x 轴 -1.000 度 (159 点云在 +y 侧翘起) -->
+        <!-- 并叠加双雷达装配体整体修正: 绕 base_footprint +x 轴滚转 -1.000 度 -->
         <joint name="left_lidar_joint" type="fixed">
-            <pose relative_to="base_footprint">-0.14820 0.17897 0.43251 -0.652366 0.955467 1.052785</pose>
+            <pose relative_to="base_footprint">-0.14820 0.18649 0.42932 -0.667666 0.970576 1.040224</pose>
             <parent>base_footprint</parent>
             <child>left_lidar</child>
         </joint>
