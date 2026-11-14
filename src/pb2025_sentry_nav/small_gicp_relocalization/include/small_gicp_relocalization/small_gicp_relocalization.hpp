@@ -56,10 +56,7 @@ private:
   // ===== [RELOC-FIX] 检查函数改为纯检查：先验与模式由参数传入，不再修改成员状态 =====
   /// @param prior       NIS-2 使用的先验位姿（同时也是细配准初值）
   /// @param coarse_mode true=粗配准后首次检查，false=一直细配准
-  bool reloc_checker(
-    const small_gicp::RegistrationResult & result,
-    const Eigen::Isometry3d & prior,
-    bool coarse_mode);
+  bool reloc_checker(const small_gicp::RegistrationResult & result,const Eigen::Isometry3d & prior,bool coarse_mode);
   /// SE3 对数映射，与 small_gicp::se3_exp 约定一致（旋转在前）
   static Eigen::Matrix<double, 6, 1> se3_log(const Eigen::Isometry3d & T);
   /// 卡方分位数（Wilson–Hilferty 近似，无外部依赖）
@@ -86,8 +83,8 @@ private:
   // ===== [RELOC-FIX] P2-2/P2-3: 粗配准参数（FPFH 搜索半径 / RANSAC 外点剔除）=====
   double fpfh_radius_;              // FPFH 特征搜索半径 [m]
   double ransac_inlier_threshold_;  // RANSAC 内点阈值 [m]
-  int    ransac_max_iterations_;    // RANSAC 最大迭代次数
-  int    ransac_min_inliers_;       // RANSAC 最少内点数
+  int ransac_max_iterations_;    // RANSAC 最大迭代次数
+  int ransac_min_inliers_;       // RANSAC 最少内点数
   std::vector<double> init_pose_;
 //细配准置信度检测
   bool   enable_reloc_check_;

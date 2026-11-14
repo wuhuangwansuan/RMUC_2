@@ -168,8 +168,7 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
   loadGlobalMap(prior_pcd_file_);//提取先验点云
 
   // Downsample points and convert them into pcl::PointCloud<pcl::PointCovariance>
-  target_ = small_gicp::voxelgrid_sampling_omp<
-    pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
+  target_ = small_gicp::voxelgrid_sampling_omp<pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
     *global_map_, global_leaf_size_);//对提取的先验点云降采样得到target_
   
   if(!fine_trust_)
@@ -180,8 +179,7 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
     // 之后 FPFH 特征与暴力对应搜索的规模下降约两个数量级，粗配准耗时从分钟级降到亚秒级。
     // 从 target_ 而不是 global_map_ 出发，是因为 target_ 已完成 0.1 m 体素化，点数少 8 倍，
     // 且每个 0.1 m 体素等权，得到的粗体素质心比原始扫描点密度更均匀。
-    rough_target = small_gicp::voxelgrid_sampling_omp<
-      pcl::PointCloud<pcl::PointCovariance>, pcl::PointCloud<pcl::PointXYZ>>(
+    rough_target = small_gicp::voxelgrid_sampling_omp<pcl::PointCloud<pcl::PointCovariance>, pcl::PointCloud<pcl::PointXYZ>>(
       *target_, coarse_leaf_size_, num_threads_);
     RCLCPP_INFO(
       this->get_logger(),
@@ -242,8 +240,7 @@ void SmallGicpRelocalizationNode::loadGlobalMap(const std::string & file_name)
 }
 
 //接收实时点云，累积得到帧点云 accumulated_cloud_
-void SmallGicpRelocalizationNode::registeredPcdCallback(
-  const sensor_msgs::msg::PointCloud2::SharedPtr msg)
+void SmallGicpRelocalizationNode::registeredPcdCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg)
 {
   last_scan_time_ = msg->header.stamp;
   current_scan_frame_id_ = msg->header.frame_id;
@@ -253,8 +250,7 @@ void SmallGicpRelocalizationNode::registeredPcdCallback(
   *accumulated_cloud_ += *scan;
 }
 
-Eigen::Matrix<double, 6, 1>
-SmallGicpRelocalizationNode::se3_log(const Eigen::Isometry3d & T)
+Eigen::Matrix<double, 6, 1>SmallGicpRelocalizationNode::se3_log(const Eigen::Isometry3d & T)
 {
   Eigen::Matrix<double, 6, 1> xi;
   const Eigen::AngleAxisd aa(T.linear());
@@ -300,10 +296,7 @@ double SmallGicpRelocalizationNode::chi2_quantile(int dof, double alpha)
 
 //细配准置信度检测
 // ===== [RELOC-FIX] 签名扩展：传入先验位姿与粗/细配准模式；移除内部对 previous_result_t_ 的修改 =====
-bool SmallGicpRelocalizationNode::reloc_checker(
-  const small_gicp::RegistrationResult & result,
-  const Eigen::Isometry3d & prior,
-  bool coarse_mode)
+bool SmallGicpRelocalizationNode::reloc_checker(const small_gicp::RegistrationResult & result,const Eigen::Isometry3d & prior,bool coarse_mode)
 {
   if (!enable_reloc_check_) {
     return true;
@@ -339,30 +332,29 @@ bool SmallGicpRelocalizationNode::reloc_checker(
   const double prior_rot_std = coarse_mode ? coarse_prior_rot_std_ : nis_prior_rot_std_;
   const double prior_trans_std = coarse_mode ? coarse_prior_trans_std_ : nis_prior_trans_std_;
 
-  const Eigen::Matrix<double, 6, 1> delta =
-    se3_log(prior.inverse() * result.T_target_source);
+  const Eigen::Matrix<double, 6, 1> delta = se3_log(prior.inverse() * result.T_target_source);
 
   Eigen::Matrix<double, 6, 6> Sigma_prior = Eigen::Matrix<double, 6, 6>::Zero();
   Sigma_prior.diagonal().head<3>().setConstant(prior_rot_std * prior_rot_std);
   Sigma_prior.diagonal().tail<3>().setConstant(prior_trans_std * prior_trans_std);
 
   // H 可能奇异，加正则并用特征分解做截断伪逆
-  const Eigen::Matrix<double, 6, 6> H_reg =
-    result.H + 1e-9 * Eigen::Matrix<double, 6, 6>::Identity();
+  const Eigen::Matrix<double, 6, 6> H_reg = result.H + 1e-9 * Eigen::Matrix<double, 6, 6>::Identity();
   Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 6, 6>> es(H_reg);
   Eigen::Matrix<double, 6, 1> ev = es.eigenvalues();
   // ===== [RELOC-FIX] 伪逆阈值改为相对阈值，避免依赖 H 的绝对量纲 =====
   const double ev_floor = 1e-9 * std::max(es.eigenvalues().maxCoeff(), 1.0);
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 6; ++i) 
+  {
     ev(i) = (ev(i) > ev_floor) ? 1.0 / ev(i) : 0.0;   // 截断伪逆
   }
-  const Eigen::Matrix<double, 6, 6> H_inv =
-    es.eigenvectors() * ev.asDiagonal() * es.eigenvectors().transpose();
+  const Eigen::Matrix<double, 6, 6> H_inv = es.eigenvectors() * ev.asDiagonal() * es.eigenvectors().transpose();
 
   const Eigen::Matrix<double, 6, 6> S = Sigma_prior + H_inv;
   // ===== [RELOC-FIX] LLT 分解失败时显式拒绝，避免 NaN 继续传播 =====
   Eigen::LLT<Eigen::Matrix<double, 6, 6>> llt(S);
-  if (llt.info() != Eigen::Success) {
+  if (llt.info() != Eigen::Success)
+  {
     RCLCPP_WARN(this->get_logger(), "[NIS-2] innovation covariance is not positive definite");
     return false;
   }
@@ -371,7 +363,8 @@ bool SmallGicpRelocalizationNode::reloc_checker(
 
   const double thr_pose = chi2_quantile(6, nis_alpha_);
   RCLCPP_INFO(this->get_logger(), "[NIS-2] eps_pose=%.3f  thr=%.3f  (dof=6)", eps_pose, thr_pose);
-  if (!std::isfinite(eps_pose) || eps_pose > thr_pose) {
+  if (!std::isfinite(eps_pose) || eps_pose > thr_pose)
+  {
     RCLCPP_WARN(this->get_logger(), "[NIS-2] pose NIS rejected");
     return false;
   }
@@ -381,7 +374,8 @@ bool SmallGicpRelocalizationNode::reloc_checker(
   const double lmin = std::max(es.eigenvalues().minCoeff(), 1e-12);
   const double cond = lmax / lmin;
   RCLCPP_INFO(this->get_logger(), "[NIS] cond(H)=%.2e", cond);
-  if (cond > max_hessian_cond_) {
+  if (cond > max_hessian_cond_)
+  {
     RCLCPP_WARN(this->get_logger(), "[NIS] degenerate geometry: cond=%.2e", cond);
     return false;
   }
@@ -392,7 +386,8 @@ bool SmallGicpRelocalizationNode::reloc_checker(
 
 bool SmallGicpRelocalizationNode::rough_match()
 {
-  if (!rough_source || !rough_target || rough_source->empty() || rough_target->empty()) {
+  if (!rough_source || !rough_target || rough_source->empty() || rough_target->empty())
+  {
     RCLCPP_WARN(this->get_logger(), "[ROUGH] empty source/target cloud");
     return false;
   }
@@ -403,8 +398,7 @@ bool SmallGicpRelocalizationNode::rough_match()
   //   法线半径 = 2 × coarse_leaf_size
   //   FPFH 半径 = max(fpfh_radius, 3 × coarse_leaf_size)
   const double coarse_normal_radius = 2.0 * static_cast<double>(coarse_leaf_size_);
-  const double coarse_fpfh_radius =
-    std::max(fpfh_radius_, 3.0 * static_cast<double>(coarse_leaf_size_));
+  const double coarse_fpfh_radius = std::max(fpfh_radius_, 3.0 * static_cast<double>(coarse_leaf_size_));
 
   //计算法线
   pcl::NormalEstimation<pcl::PointXYZ,pcl::Normal> normal_;
@@ -439,8 +433,7 @@ bool SmallGicpRelocalizationNode::rough_match()
   // ===== [RELOC-FIX] P2-3: 用 RANSAC 剔除 FPFH 错配，避免直接 SVD 被离群点拉偏 =====
   // ##2026-10-20## 内点阈值改为随粗配准体素放大：粗体素内的质心偏差可达约半个体素对角线，
   // 沿用 0.5 m 会把墙面上本来正确的对应点判成外点。
-  const double coarse_inlier_threshold =
-    std::max(ransac_inlier_threshold_, 0.6 * static_cast<double>(coarse_leaf_size_));
+  const double coarse_inlier_threshold = std::max(ransac_inlier_threshold_, 0.6 * static_cast<double>(coarse_leaf_size_));
   pcl::registration::CorrespondenceRejectorSampleConsensus<pcl::PointXYZ> ransac;
   ransac.setInputSource(rough_source);
   ransac.setInputTarget(rough_target);
