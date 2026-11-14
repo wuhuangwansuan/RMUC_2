@@ -22,6 +22,20 @@ SMBU PolarBear Team robot description package for RoboMaster 2025.
 
     ![frames](https://raw.githubusercontent.com/LihanChen2004/picx-images-hosting/master/frames.5xaq4wriyy.webp)
 
+- [real_bot](./resource/xmacro/real_bot.sdf.xmacro)
+
+    实车启动专用的**最小 TF 模型**，关节参数与 `simulation_robot` 一致，只保留导航需要的 6 个坐标系：
+
+    ```
+    base_footprint
+      ├── chassis (fixed) ── gimbal_yaw (revolute) ── gimbal_pitch (revolute)
+      ├── right_lidar (fixed)
+      └── left_lidar  (fixed)
+    ```
+
+    不含装甲板、相机、车轮、2D 雷达等可视化 link，也没有 Gazebo 插件，只用于 `robot_state_publisher`。
+    实车启动时由 `rm_navigation_reality_launch.py` 的 `robot_name` 参数默认选中它；仿真仍然用 `simulation_robot`。
+
 ## 2. Quick Start
 
 ### 2.1 Setup Environment

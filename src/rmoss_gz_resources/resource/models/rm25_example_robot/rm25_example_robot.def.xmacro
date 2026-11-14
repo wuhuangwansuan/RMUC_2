@@ -44,18 +44,18 @@
             </sensor>
         </link>
         <!--front_left wheel link and joint-->
-        <xmacro_block name="chassis_wheel_l" prefix="front_left" parent="chassis" pose="0.207 0.194 0 0 0 0"/>
+        <xmacro_block name="chassis_wheel_l" prefix="front_left" parent="chassis" pose="0.22 0.22 0 0 0 2.356194"/>
         <!--front_right wheel link and joint-->
-        <xmacro_block name="chassis_wheel_r" prefix="front_right" parent="chassis" pose="0.207 -0.194 0 0 0 0"/>
+        <xmacro_block name="chassis_wheel_r" prefix="front_right" parent="chassis" pose="0.22 -0.22 0 0 0 0.785398"/>
         <!--rear_left wheel link and joint-->
-        <xmacro_block name="chassis_wheel_r" prefix="rear_left" parent="chassis" pose="-0.207 0.194 0 0 0 0"/>
+        <xmacro_block name="chassis_wheel_r" prefix="rear_left" parent="chassis" pose="-0.22 0.22 0 0 0 -2.356194"/>
         <!--rear_right wheel link and joint-->
-        <xmacro_block name="chassis_wheel_l" prefix="rear_right" parent="chassis" pose="-0.207 -0.194 0 0 0 0"/>
+        <xmacro_block name="chassis_wheel_l" prefix="rear_right" parent="chassis" pose="-0.22 -0.22 0 0 0 -0.785398"/>
         
         
         <!--gimbal yaw module-->
         <joint name="gimbal_yaw_joint" type="revolute">
-            <pose relative_to='chassis'>0 0 ${gimbal_pitch_height} 0 0 0</pose>
+            <pose relative_to='chassis'>0.02 0 ${gimbal_pitch_height} 0 0 0</pose>
             <parent>chassis</parent>
             <child>gimbal_yaw</child>
             <axis>

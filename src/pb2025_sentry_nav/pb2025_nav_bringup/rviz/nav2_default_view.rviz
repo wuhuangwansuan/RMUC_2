@@ -106,10 +106,6 @@ Visualization Manager:
           Show Axes: false
           Show Trail: false
           Value: true
-        front_mid360:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
         front_right_wheel:
           Alpha: 1
           Show Axes: false
@@ -189,8 +185,6 @@ Visualization Manager:
           Value: true
         front_left_wheel:
           Value: true
-        front_mid360:
-          Value: true
         front_right_wheel:
           Value: true
         front_rplidar_a2:
@@ -242,8 +236,6 @@ Visualization Manager:
                   armor_3:
                     {}
                 front_left_wheel:
-                  {}
-                front_mid360:
                   {}
                 front_right_wheel:
                   {}

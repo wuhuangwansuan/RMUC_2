@@ -161,7 +161,7 @@ def generate_launch_description():
             {"pcd_save.pcd_save_en": True},
         ],
         arguments=["--ros-args", "--log-level", log_level],
-        remappings=[("/Odometry", "/aft_mapped_to_init")],
+        remappings=[("Odometry", "aft_mapped_to_init")],
     )
 
 

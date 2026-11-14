@@ -17,11 +17,11 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, TextSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import Node, PushRosNamespace, SetRemap
 from launch_ros.descriptions import ParameterFile
 from nav2_common.launch import RewrittenYaml
 
@@ -44,6 +44,7 @@ def generate_launch_description():
     use_respawn = LaunchConfiguration("use_respawn")
     rviz_config_file = LaunchConfiguration("rviz_config_file")
     use_robot_state_pub = LaunchConfiguration("use_robot_state_pub")
+    robot_name = LaunchConfiguration("robot_name")
     use_rviz = LaunchConfiguration("use_rviz")
     origin_map_file_name = LaunchConfiguration("origin_map_file_name")
 
@@ -117,7 +118,18 @@ def generate_launch_description():
     declare_use_robot_state_pub_cmd = DeclareLaunchArgument(
         "use_robot_state_pub",
         default_value="True",
-        description="Whether to start the robot state publisher",
+        description=(
+            "Whether to start the robot state publisher. "
+            "必须为 True，否则 base_footprint -> chassis -> gimbal_yaw 没人发布，"
+            "fake_vel_transform 的 gimbal_yaw 父帧悬空，odom 到 gimbal_yaw_fake 不连通。"
+            "仅当实车另有独立模块（如 standard_robot_pp_ros2）发布整棵机器人 TF 时才设 False。"
+        ),
+    )
+
+    declare_robot_name_cmd = DeclareLaunchArgument(
+        "robot_name",
+        default_value="real_bot",
+        description=("实车和仿真显式启动各自的urdf"),
     )
 
     declare_rviz_config_file_cmd = DeclareLaunchArgument(
@@ -145,16 +157,25 @@ def generate_launch_description():
         allow_substs=True,
     )
 
-    start_robot_state_publisher_cmd = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(launch_dir, "robot_state_publisher_launch.py")
-        ),
-        # NOTE: This startup file is only used when the navigation module is standalone
+    # NOTE: robot_state_publisher_launch.py 内部不再自己 PushRosNamespace，
+    # 这里作为顶层 include 必须自己包一层，否则带 namespace 启动时 RSP 会退到根命名空间。
+    start_robot_state_publisher_cmd = GroupAction(
         condition=IfCondition(use_robot_state_pub),
-        launch_arguments={
-            "namespace": namespace,
-            "use_sim_time": use_sim_time,
-        }.items(),
+        actions=[
+            PushRosNamespace(namespace=namespace),
+            SetRemap("/tf", "tf"),
+            SetRemap("/tf_static", "tf_static"),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(launch_dir, "robot_state_publisher_launch.py")
+                ),
+                launch_arguments={
+                    "namespace": namespace,
+                    "use_sim_time": use_sim_time,
+                    "robot_name": robot_name,
+                }.items(),
+            ),
+        ],
     )
 
     # Launch the full livox stack (driver + RVIZ + merge_cloud) via the shared launch file
@@ -247,6 +268,7 @@ def generate_launch_description():
     ld.add_action(declare_use_composition_cmd)
     ld.add_action(declare_rviz_config_file_cmd)
     ld.add_action(declare_use_robot_state_pub_cmd)
+    ld.add_action(declare_robot_name_cmd)
     ld.add_action(declare_use_rviz_cmd)
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_origin_map_file_name_node)

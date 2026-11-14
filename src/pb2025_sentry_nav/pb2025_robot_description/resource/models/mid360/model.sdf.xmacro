@@ -1,14 +1,14 @@
 <?xml version="1.0"?>
 <sdf version="1.7">
-  <!--xmacro_define_block: livox-->
-  <xmacro_define_block name="livox" params="prefix parent pose update_rate samples">
-    <joint name="${prefix}livox_joint" type="fixed">
+  <!--xmacro_define_block: livox_link, 链接/传感器帧名直接由调用方给出 (如 right_lidar)-->
+  <xmacro_define_block name="livox_link" params="link parent pose update_rate samples">
+    <joint name="${link}_joint" type="fixed">
       <pose relative_to="${parent}">${pose}</pose>
       <parent>${parent}</parent>
-      <child>${prefix}mid360</child>
+      <child>${link}</child>
     </joint>
-    <link name="${prefix}mid360">
-      <pose relative_to="${prefix}livox_joint">0.0 0.0 0.0 0 0 0</pose>
+    <link name="${link}">
+      <pose relative_to="${link}_joint">0.0 0.0 0.0 0 0 0</pose>
       <inertial>
         <pose>0 0 0.02 0 0 0</pose>
         <xmacro_block name="inertia_cylinder" m="0.005" r="0.04" l="0.04" />
@@ -22,16 +22,16 @@
         </geometry>
       </visual>
 
-      <sensor name="${prefix}mid360_imu" type="imu">
+      <sensor name="${link}_imu" type="imu">
         <!-- <pose>0.15 0.41 0.18 0.645771823 0.907571211 0.558087293</pose> -->
-        <ignition_frame_id>${prefix}mid360</ignition_frame_id>
+        <ignition_frame_id>${link}</ignition_frame_id>
         <always_on>1</always_on>
         <update_rate>200</update_rate>
         <visualize>true</visualize>
       </sensor>
 
-      <sensor name="${prefix}mid360_lidar" type="gpu_lidar">
-        <ignition_frame_id>${prefix}mid360</ignition_frame_id>
+      <sensor name="${link}_lidar" type="gpu_lidar">
+        <ignition_frame_id>${link}</ignition_frame_id>
         <pose>0 0 0.03 0 0 0 </pose>
         <!-- -1.5708 -->
         <always_on>true</always_on>
@@ -46,14 +46,15 @@
               <max_angle>6.2831852</max_angle>
             </horizontal>
             <vertical>
+              <!-- sample由32改为16,减少仿真消耗 -->
               <samples>32</samples>
               <min_angle>-0.12217304764</min_angle>
               <max_angle>0.90757121104</max_angle>
             </vertical>
           </scan>
           <range>
-            <min>0.1</min>
-            <max>40.0</max>
+            <min>0.4</min>
+            <max>15.0</max>
           </range>
         </ray>
         <noise>
@@ -63,6 +64,11 @@
         </noise>
       </sensor>
     </link>
+  </xmacro_define_block>
+
+  <!--xmacro_define_block: livox (旧写法兼容, 链接帧名 = <prefix>mid360)-->
+  <xmacro_define_block name="livox" params="prefix parent pose update_rate samples">
+    <xmacro_block name="livox_link" link="${prefix}mid360" parent="${parent}" pose="${pose}" update_rate="${update_rate}" samples="${samples}"/>
   </xmacro_define_block>
 
   <!--Livox mid360-->

@@ -127,7 +127,7 @@ def generate_launch_description():
         respawn_delay=2.0,
         parameters=[configured_params],
         arguments=["--ros-args", "--log-level", log_level],
-        remappings=[("/Odometry", "/aft_mapped_to_init")],
+        remappings=[("Odometry", "aft_mapped_to_init")],
     )
 
     static_map_to_odom_tf = Node(

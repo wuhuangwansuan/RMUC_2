@@ -58,9 +58,6 @@ def generate_launch_description():
 
     bringup_cmd_group = GroupAction(
         [
-            PushRosNamespace(namespace=namespace),
-            SetRemap("/tf", "tf"),
-            SetRemap("/tf_static", "tf_static"),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     os.path.join(

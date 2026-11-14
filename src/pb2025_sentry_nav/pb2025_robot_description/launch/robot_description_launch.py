@@ -87,29 +87,6 @@ def launch_setup(context: LaunchContext) -> list:
                 ],
                 arguments=["--ros-args", "--log-level", log_level],
             ),
-            Node(
-                package="tf2_ros",
-                executable="static_transform_publisher",
-                name="base_footprint_broadcaster",
-                arguments=[
-                    "0",
-                    "0",
-                    "0",
-                    "0",
-                    "0",
-                    "0",
-                    "base_footprint",
-                    "chassis",
-                ],
-                output="screen",
-            ),
-            # Node(
-            #     condition=IfCondition(use_rviz),
-            #     package="rviz2",
-            #     executable="rviz2",
-            #     arguments=["-d", rviz_config_file],
-            #     output="screen",
-            # ),
         ]
     )
 

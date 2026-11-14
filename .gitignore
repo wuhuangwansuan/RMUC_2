@@ -13,3 +13,13 @@ log/
 
 .vscode/
 .idea/
+
+# Gazebo 3D 资源（网格/贴图/缩略图，体积大，由本地资源包提供，不入库）
+src/rmoss_gz_resources/resource/models/*/meshes/
+src/rmoss_gz_resources/resource/models/*/materials/
+src/rmoss_gz_resources/resource/models/*/thumbnails/
+src/pb2025_sentry_nav/pb2025_robot_description/resource/models/*/meshes/
+# 大体积点云与场景网格（单文件超 100MB，不入库）
+src/pb2025_sentry_nav/pb2025_nav_bringup/pcd/**/*.pcd
+src/pb2027_rmu_gazebo_simulator/rmu_gazebo_simulator/resource/models/*/meshes/
+src/BehaviorTree.CPP/

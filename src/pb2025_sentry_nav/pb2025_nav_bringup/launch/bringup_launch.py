@@ -21,7 +21,6 @@ from launch.actions import (
     GroupAction,
     IncludeLaunchDescription,
     SetEnvironmentVariable,
-    TimerAction,
 )
 from launch.conditions import (
     IfCondition,
@@ -158,24 +157,8 @@ def generate_launch_description():
     # Specify the actions
     bringup_cmd_group = GroupAction(
         [
-
-            IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(launch_dir, "localization_launch.py")
-            ),    
-            condition=IfCondition(PythonExpression(["not ", slam])),
-                launch_arguments={
-                    "namespace": namespace,
-                    "map": map_yaml_file,
-                    "use_sim_time": use_sim_time,
-                    "autostart": autostart,
-                    "params_file": params_file,
-                    "prior_pcd_file": prior_pcd_file,
-                    "use_composition": use_composition,
-                    "use_respawn": use_respawn,
-                    "container_name": "nav2_container",
-                }.items(),
-            ),       
+            # NOTE: PushRosNamespace 必须放在所有 include 之前，否则被 include 的
+            # 节点/组合节点不会带上命名空间，root_key=namespace 的参数也就匹配不上。
             PushRosNamespace(namespace=namespace),
             SetRemap("/tf", "tf"),
             SetRemap("/tf_static", "tf_static"),
@@ -187,6 +170,23 @@ def generate_launch_description():
                 parameters=[configured_params, {"autostart": autostart}],
                 arguments=["--ros-args", "--log-level", log_level],
                 output="screen",
+            ),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(launch_dir, "localization_launch.py")
+                ),
+                condition=IfCondition(PythonExpression(["not ", slam])),
+                launch_arguments={
+                    "namespace": namespace,
+                    "map": map_yaml_file,
+                    "use_sim_time": use_sim_time,
+                    "autostart": autostart,
+                    "params_file": params_file,
+                    "prior_pcd_file": prior_pcd_file,
+                    "use_composition": use_composition,
+                    "use_respawn": use_respawn,
+                    "container_name": "nav2_container",
+                }.items(),
             ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
@@ -213,23 +213,22 @@ def generate_launch_description():
                 }.items(),
             ),
 
-            TimerAction(
-                period=3.0,
-                actions=[
-                IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource(
-                        os.path.join(launch_dir, "navigation_launch.py")
-                    ),
-                    launch_arguments={
-                        "namespace": namespace,
-                        "use_sim_time": use_sim_time,
-                        "autostart": autostart,
-                        "params_file": params_file,
-                        "use_composition": use_composition,
-                        "use_respawn": use_respawn,
-                        "container_name": "nav2_container",
-                    }.items(),
-                ),]
+            # NOTE: 不要用 TimerAction 包住该 include：TimerAction 触发时拿到的
+            # 是全局 launch context，GroupAction 里 PushRosNamespace 设置的
+            # ros_namespace 会丢失，导致导航节点全部退化为根命名空间。
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(launch_dir, "navigation_launch.py")
+                ),
+                launch_arguments={
+                    "namespace": namespace,
+                    "use_sim_time": use_sim_time,
+                    "autostart": autostart,
+                    "params_file": params_file,
+                    "use_composition": use_composition,
+                    "use_respawn": use_respawn,
+                    "container_name": "nav2_container",
+                }.items(),
             )
         ]
     )

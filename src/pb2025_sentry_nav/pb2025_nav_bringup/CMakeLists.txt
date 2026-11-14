@@ -8,6 +8,7 @@ ament_auto_add_executable(mapping_mission_manager
   src/mapping_mission_manager.cpp
 )
 
+
 if(BUILD_TESTING)
 find_package(ament_lint_auto REQUIRED)
   list(APPEND AMENT_LINT_AUTO_EXCLUDE

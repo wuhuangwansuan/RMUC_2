@@ -49,49 +49,30 @@ def generate_launch_description():
             arguments=['--display-config', rviz_config_path]
         )
 
-    # 静态变换: base_footprint -> left_lidar (159 雷达)
-    # 位置取自 151 安装位关于 base_footprint 的 y = 0 平面的精确镜像:
-    #   (x, -y, z), 来自机械图纸 (两个安装位 y = -/+178.97 mm, 间距 357.94 mm)。
-    # 姿态以 151 的镜像旋转 (M R M, 即 rpy -> (-roll, pitch, -yaw)) 为基准,
-    # 再叠加两项实测修正:
-    #   +3.500 度 yaw —— 装配存在真实的相对偏航误差; 用纯镜像时约 3 m 处的重影会回来。
-    #   绕 base x 轴 -1.000 度 —— 159 点云在 +y (左) 侧翘起。绕车体 x 轴旋转在 3 m 处
-    #     只带来 0.8 cm 的侧向位移, 因此几乎不影响重影。若过冲, 先改回 -0.500 度试:
-    #     对应 roll -0.644959, pitch 0.947872, yaw 1.058817。
-    # 两项修正都只改姿态, 位置必须保持不动。直接改 rpy 里的 roll/pitch 数值会绕雷达自身
-    # 的轴旋转 (3 m 处分别偏移 4.2 / 2.6 cm); 而绕 151 的位置旋转 (曾试过一次) 会把该
-    # 安装位横向拖动约 30 mm, 丢掉机械位置。
-    left_lidar_tf = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='left_lidar_broadcaster',
-        arguments=[
-            '--x', '-0.14820', '--y', '0.17897', '--z', '0.43251',
-            '--roll', '-0.652366', '--pitch', '0.955467', '--yaw', '1.052785',
-            '--frame-id', 'base_footprint', '--child-frame-id', 'left_lidar'
-        ]
-    )
-
-    # 静态变换: base_footprint -> right_lidar (151 雷达)
-    # x / y / z 取自机械安装图纸: x = -148.20 mm, y = -178.97 mm,
-    # z = 432.51 mm (离地高度, 量至雷达光学中心)。
-    # roll / pitch 由 GX_test_show.pcd 的地面平面标定得到。该点云在 right_lidar 系下
-    # 地面法向为 n = [-0.807707, 0.351012, 0.473709]; 解 R @ n = e_z 可将其精确摆平
-    # (残差 0.00003 度), 这也独立印证了上面的机械值。
-    # yaw 仍是假设值: 地面平面无法约束绕竖直轴的旋转。
-    right_lidar_tf = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='right_lidar_broadcaster',
-        arguments=[
-            '--x', '-0.14820', '--y', '-0.17897', '--z', '0.43251',
-            '--roll', '0.637708', '--pitch', '0.940252', '--yaw', '-1.0036',
-            '--frame-id', 'base_footprint', '--child-frame-id', 'right_lidar'
-        ]
-    )
+    # 注意: base_footprint -> right_lidar / left_lidar 两条外参不再在这里发布。
+    # 它已统一由 pb2025_robot_description 的 URDF (`simulation_robot.sdf.xmacro`
+    # 里两处 `livox_link`) 经 robot_state_publisher 提供，仿真和实车共用同一份数值。
+    # 若在这里再发一次，同一个父子帧会有两个发布者，tf_static 后到者覆盖，
+    # 只改一边（例如重新标定只改这里）就会导致 TF 来回跳变。
+    #
+    # 外参标定记录（改外参请改 URDF 里对应的 `livox_link pose`）：
+    #   left_lidar 由 right_lidar 关于 base_footprint 的 y = 0 平面精确镜像得到：
+    #     (x, -y, z)，两个安装位 y = -/+178.97 mm，间距 357.94 mm；
+    #     姿态镜像 rpy -> (-roll, pitch, -yaw)，再叠加两项实测修正：
+    #       +3.500 度 yaw —— 真实装配的相对偏航误差；
+    #       绕 base x 轴 -1.000 度 —— 159 点云在 +y (左) 侧翘起。
+    #     若过冲，先改回 -0.500 度：roll -0.644959, pitch 0.947872, yaw 1.058817。
+    #     两项修正只改姿态，位置必须保持不动。
+    #   right_lidar 位置来自机械图纸：x = -148.20 mm, y = -178.97 mm,
+    #     z = 432.51 mm（离地高度，量至雷达光学中心）；
+    #     roll / pitch 由 GX_test_show.pcd 的地面平面标定：该点云在 right_lidar 系下
+    #     地面法向 n = [-0.807707, 0.351012, 0.473709]，解 R @ n = e_z 可精确摆平
+    #     （残差 0.00003 度）；yaw 为假设值（地平面无法约束绕竖直轴旋转）。
 
     # FAST-LIO extrinsic is defined as T_imu_lidar, so publish the inverse here:
     # right_lidar -> imu_link
+    # 这一条保留：imu_link 是 FAST-LIO 的 sensor_frame_id，不是物理 link，
+    # URDF 里没有对应关节，只能由这里补。
     right_lidar_to_imu_tf = Node(
         package='tf2_ros',
         executable='static_transform_publisher',
@@ -106,7 +87,5 @@ def generate_launch_description():
     return LaunchDescription([
         livox_driver,
         #livox_rviz,
-        right_lidar_tf,
-        left_lidar_tf,
         right_lidar_to_imu_tf,
     ])

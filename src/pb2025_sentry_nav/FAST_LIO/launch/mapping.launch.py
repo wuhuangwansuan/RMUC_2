@@ -49,7 +49,7 @@ def generate_launch_description():
             config
         ],
         output='screen',
-        remappings=[('/Odometry','/aft_mapped_to_init')]
+        remappings=[('Odometry','aft_mapped_to_init')]
     )
     rviz_node = Node(
         package='rviz2',

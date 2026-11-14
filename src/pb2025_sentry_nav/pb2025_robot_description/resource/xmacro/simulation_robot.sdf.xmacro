@@ -9,12 +9,12 @@
     <!--property defination-->
     <xmacro_define_value name="global_initial_color" value="none" />
     <xmacro_define_value name="global_armor_sticker_type" value="num3" />
-    <!-- 底盘距离水平地面的高度 -->
-    <xmacro_define_value name="chassis_height" value="0.056" />
+    <!-- 底盘距离水平地面的高度 = 轮半径(0.0758), 这样 base_footprint 正好落在轮子接地面 -->
+    <xmacro_define_value name="chassis_height" value="0.0758" />
     <!-- gimbal_yaw 相对于底盘的 z 轴安装偏移 -->
-    <xmacro_define_value name="gimbal_yaw_height" value="0.1376" />
+    <xmacro_define_value name="gimbal_yaw_height" value="0.05" />
     <!-- gimbal_pitch 相对于 gimbal_yaw 的高度差 -->
-    <xmacro_define_value name="gimbal_pitch_height" value="0.16" />
+    <xmacro_define_value name="gimbal_pitch_height" value="0.08" />
 
     <!--simulation_robot model-->
     <model name="simulation_robot">
@@ -23,8 +23,10 @@
         <xmacro_block name="rm25_example_robot" sticker_type="${global_armor_sticker_type}" chassis_height="${chassis_height}" gimbal_yaw_height="${gimbal_yaw_height}" gimbal_pitch_height="${gimbal_pitch_height}"/>
         <!--rplidar a2-->
         <xmacro_block name="rplidar_a2" prefix="front_" parent="chassis" pose="0.155 0 0.1 0 0 0" update_rate="10" samples="400" visualize="true"/>
-        <!--livox: 安装在 base_footprint/chassis 后方 0.15 m-->
-        <xmacro_block name="livox" prefix="front_" parent="chassis" pose="-0.15 0 0.4 0 0 0" update_rate="20" samples="1875"/>
+        <!--右雷达 (151)-->
+        <xmacro_block name="livox_link" link="right_lidar" parent="base_footprint" pose="0 -0.15 0.17 0.5236 0 0" update_rate="20" samples="1000"/>
+        <!--左雷达 (159), 与右雷达关于 y = 0 镜像安装-->
+        <xmacro_block name="livox_link" link="left_lidar" parent="base_footprint" pose="0 0.15 0.17 -0.5236 0 0" update_rate="20" samples="1000"/>
         <!--industrial camera-->
         <xmacro_block name="industrial_camera" prefix="front_" parent="gimbal_pitch" pose="0.1 0 0.045 0 0 0" update_rate="30" horizontal_fov="1" width="1920" height="1080"/>
 
