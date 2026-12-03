@@ -41,15 +41,6 @@ def generate_launch_description():
         namespace=namespace,
         remappings=remappings,
         output="screen",
-        parameters=[
-            {
-                "state_estimation_topic": "aft_mapped_to_init",
-                "registered_scan_topic": "cloud_registered",
-                "odom_frame": "odom",
-                "base_frame": "gimbal_yaw",
-                "lidar_frame": "right_lidar",
-            }
-        ],
     )
 
     ld = LaunchDescription()

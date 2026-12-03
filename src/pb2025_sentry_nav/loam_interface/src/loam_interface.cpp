@@ -23,11 +23,11 @@ namespace loam_interface
 LoamInterfaceNode::LoamInterfaceNode(const rclcpp::NodeOptions & options)
 : Node("loam_interface", options)
 {
-  this->declare_parameter<std::string>("state_estimation_topic", "");
-  this->declare_parameter<std::string>("registered_scan_topic", "");
+  this->declare_parameter<std::string>("state_estimation_topic", "Odometry");
+  this->declare_parameter<std::string>("registered_scan_topic", "cloud_registered");
   this->declare_parameter<std::string>("odom_frame", "odom");
-  this->declare_parameter<std::string>("base_frame", "");
-  this->declare_parameter<std::string>("lidar_frame", "");
+  this->declare_parameter<std::string>("base_frame", "base_footprint");
+  this->declare_parameter<std::string>("lidar_frame", "right_lidar");
 
   this->get_parameter("state_estimation_topic", state_estimation_topic_);
   this->get_parameter("registered_scan_topic", registered_scan_topic_);
@@ -55,8 +55,8 @@ void LoamInterfaceNode::pointCloudCallback(const sensor_msgs::msg::PointCloud2::
 {
   // NOTE: Input point cloud message is based on the `lidar_odom`
   // Here we transform it to the REAL `odom` frame
-  auto out = std::make_shared<sensor_msgs::msg::PointCloud2>();
-  pcl_ros::transformPointCloud(odom_frame_, tf_odom_to_lidar_odom_, *msg, *out);
+  sensor_msgs::msg::PointCloud2::SharedPtr out = std::make_shared<sensor_msgs::msg::PointCloud2>();
+  pcl_ros::transformPointCloud(base_frame_, tf_odom_to_lidar_odom_, *msg, *out);
   pcd_pub_->publish(*out);
 }
 
@@ -64,7 +64,8 @@ void LoamInterfaceNode::odometryCallback(const nav_msgs::msg::Odometry::ConstSha
 {
   // NOTE: Input odometry message is based on the `lidar_odom`
   // Here we transform it to the `odom` frame
-  if (!base_frame_to_lidar_initialized_) {
+  if (!base_frame_to_lidar_initialized_)
+  {
     try {
       auto tf_stamped = tf_buffer_->lookupTransform(
         base_frame_, lidar_frame_, msg->header.stamp, rclcpp::Duration::from_seconds(0.5));
@@ -81,18 +82,18 @@ void LoamInterfaceNode::odometryCallback(const nav_msgs::msg::Odometry::ConstSha
   // Transform the odometry_msg (based lidar_odom) to the odom frame
   tf2::Transform tf_lidar_odom_to_lidar;
   tf2::fromMsg(msg->pose.pose, tf_lidar_odom_to_lidar);
-  tf2::Transform tf_odom_to_lidar = tf_odom_to_lidar_odom_ * tf_lidar_odom_to_lidar;
+  tf2::Transform tf_odom_to_basefoot = tf_odom_to_lidar_odom_ * tf_lidar_odom_to_lidar;
 
   nav_msgs::msg::Odometry out;
   out.header.stamp = msg->header.stamp;
   out.header.frame_id = odom_frame_;
   out.child_frame_id = base_frame_;//这里的里程计应该已经换算到base_footprint在odom系下了。所以将师长的lidar_frame_改为base_frame_
 
-  const auto & origin = tf_odom_to_lidar.getOrigin();
+  const auto & origin = tf_odom_to_basefoot.getOrigin();
   out.pose.pose.position.x = origin.x();
   out.pose.pose.position.y = origin.y();
   out.pose.pose.position.z = origin.z();
-  out.pose.pose.orientation = tf2::toMsg(tf_odom_to_lidar.getRotation());
+  out.pose.pose.orientation = tf2::toMsg(tf_odom_to_basefoot.getRotation());
 
   odom_pub_->publish(out);
 }

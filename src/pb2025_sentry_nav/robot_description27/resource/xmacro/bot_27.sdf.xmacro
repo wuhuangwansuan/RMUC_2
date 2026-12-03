@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<sdf version="1.7">
+    <!--property defination: 与 simulation_robot.sdf.xmacro 保持一致-->
+    <!-- 底盘（chassis）相对 base_footprint 的高度，即轮半径 -->
+    <xmacro_define_value name="chassis_height" value="0.056" />
+    <!-- gimbal_yaw 相对 chassis 的 z 轴安装偏移 -->
+    <xmacro_define_value name="gimbal_yaw_height" value="0.16" />
+    <!-- gimbal_pitch 相对 gimbal_yaw 的高度差 -->
+    <xmacro_define_value name="gimbal_pitch_height" value="0.16" />
+
+    <model name="real_bot">
+        <!-- 实车不 spawn 到 Gazebo，模型位姿保持单位变换 -->
+        <pose>0 0 0 0 0 0</pose>
+
+        <link name="base_footprint">
+            <inertial>
+                <xmacro_block name="inertia_box" m="0.01" x="0.01" y="0.01" z="0.01" />
+            </inertial>
+        </link>
+
+        <!-- ================= 底盘 ================= -->
+        <joint name="base_to_chassis" type="fixed">
+            <pose relative_to="base_footprint">0 0 ${chassis_height} 0 0 0</pose>
+            <parent>base_footprint</parent>
+            <child>chassis</child>
+        </joint>
+        <link name="chassis">
+            <inertial>
+                <xmacro_block name="inertia_box" m="15.0" x="0.36" y="0.24" z="0.13" />
+            </inertial>
+        </link>
+
+        <!-- ================= 云台 yaw ================= -->
+        <joint name="gimbal_yaw_joint" type="revolute">
+            <pose relative_to="chassis">0 0 ${gimbal_yaw_height} 0 0 0</pose>
+            <parent>chassis</parent>
+            <child>gimbal_yaw</child>
+            <axis>
+                <xyz>0 0 1</xyz>
+                <limit>
+                    <effort>100</effort>
+                    <lower>-3.14159265</lower>
+                    <upper>3.14159265</upper>
+                    <velocity>50</velocity>
+                </limit>
+            </axis>
+        </joint>
+        <link name="gimbal_yaw">
+            <inertial>
+                <pose>0 0 0.06 0 0 0</pose>
+                <xmacro_block name="inertia_cylinder" m="1.0" r="0.05" l="0.17" />
+            </inertial>
+        </link>
+
+        <!-- ================= 云台 pitch ================= -->
+        <joint name="gimbal_pitch_joint" type="revolute">
+            <pose relative_to="gimbal_yaw">0 0 ${gimbal_pitch_height} 0 0 0</pose>
+            <parent>gimbal_yaw</parent>
+            <child>gimbal_pitch</child>
+            <axis>
+                <xyz>0 1 0</xyz>
+                <limit>
+                    <effort>100</effort>
+                    <lower>-0.78539816</lower>
+                    <upper>0.56548668</upper>
+                    <velocity>50</velocity>
+                </limit>
+            </axis>
+        </joint>
+        <link name="gimbal_pitch">
+            <inertial>
+                <xmacro_block name="inertia_box" m="0.5" x="0.1" y="0.1" z="0.1" />
+            </inertial>
+        </link>
+
+        <!-- ================= 过洞雷达 (125) ================= -->
+        <!-- 位置取自机械图纸: x = -148.20 mm, y = -178.97 mm, z = 432.51 mm (量至光学中心) -->
+        <!-- roll / pitch 由 GX_test_show.pcd 地平面标定: 地面法向 n = [-0.807707, 0.351012, 0.473709] -->
+        <!-- yaw 为假设值 (地平面无法约束绕竖直轴旋转) -->
+        <joint name="lidar_25_joint" type="fixed">
+            <!-- 差roll,yaw,pitch -->
+             <!-- 0 -0.260246 -0.209805 -1.9420926536 0 3.5681806536 -->
+              <!-- 0 -0.260246 -0.209805 0.23911 0.107338 -0.413468 -->
+            <pose relative_to="right_lidar">0 -0.260246 -0.209805 -0.23911 -0.107338 2.728125</pose> 
+            <parent>right_lidar</parent>
+            <child>base_footprint</child>
+        </joint>
+        <link name="right_lidar"/>
+    </model>
+</sdf>

@@ -223,16 +223,16 @@ def generate_launch_description():
         }.items(),
     )
 
-    mapping_bootstrap_cmd = Node(
-        package="pb2025_nav_bringup",
-        executable="mapping_mission_manager",
-        name="mapping_mission_manager",
-        output="screen",
-        parameters=[
-            os.path.join(bringup_dir, "config", "reality", "mapping_bootstrap.yaml")
-        ],
-        condition=IfCondition(slam),
-    )
+    # mapping_bootstrap_cmd = Node(
+    #     package="pb2025_nav_bringup",
+    #     executable="mapping_mission_manager",
+    #     name="mapping_mission_manager",
+    #     output="screen",
+    #     parameters=[
+    #         os.path.join(bringup_dir, "config", "reality", "mapping_bootstrap.yaml")
+    #     ],
+    #     condition=IfCondition(slam),
+    # )
 
     behavior_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -244,15 +244,6 @@ def generate_launch_description():
             "mapping_bootstrap_enabled": slam,
         }.items(),
     )
-    
-    # joy_teleop_cmd = IncludeLaunchDescription(
-    #     PythonLaunchDescriptionSource(os.path.join(launch_dir, "joy_teleop_launch.py")),
-    #     launch_arguments={
-    #         "namespace": namespace,
-    #         "use_sim_time": use_sim_time,
-    #         "joy_config_file": params_file,
-    #     }.items(),
-    # )
 
     ld = LaunchDescription()
 
@@ -277,7 +268,7 @@ def generate_launch_description():
     ld.add_action(start_robot_state_publisher_cmd)
     ld.add_action(start_livox_ros_driver2_node)
     ld.add_action(bringup_cmd)
-    ld.add_action(mapping_bootstrap_cmd)
+    # ld.add_action(mapping_bootstrap_cmd)
     # ld.add_action(behavior_cmd)
     # ld.add_action(joy_teleop_cmd)
     ld.add_action(rviz_cmd)

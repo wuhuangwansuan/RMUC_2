@@ -4,9 +4,10 @@ project(pb2025_nav_bringup)
 find_package(ament_cmake_auto REQUIRED)
 ament_auto_find_build_dependencies()
 
-ament_auto_add_executable(mapping_mission_manager
-  src/mapping_mission_manager.cpp
-)
+# ament_auto_add_executable(mapping_mission_manager
+#   src/mapping_mission_manager.cpp
+# )
+# 暂时不编译mapping_mission_manager，当前仅为测试代码，不包含自主探索建图模块
 
 
 if(BUILD_TESTING)

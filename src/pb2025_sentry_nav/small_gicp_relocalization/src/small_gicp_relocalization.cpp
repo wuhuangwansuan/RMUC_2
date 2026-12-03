@@ -158,8 +158,7 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
 
   accumulated_cloud_ = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();//累积的帧点云
   global_map_ = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
-  register_ = std::make_shared<
-    small_gicp::Registration<small_gicp::GICPFactor, small_gicp::ParallelReductionOMP>>();
+  register_ = std::make_shared<small_gicp::Registration<small_gicp::GICPFactor, small_gicp::ParallelReductionOMP>>();
 
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
   tf_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf_buffer_);
@@ -211,6 +210,7 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
     std::bind(&SmallGicpRelocalizationNode::publishTransform, this));//发布map系下的odom坐标
 }
 
+//取先验点云
 void SmallGicpRelocalizationNode::loadGlobalMap(const std::string & file_name)
 {
   if (pcl::io::loadPCDFile<pcl::PointXYZ>(file_name, *global_map_) == -1) {
@@ -250,6 +250,7 @@ void SmallGicpRelocalizationNode::registeredPcdCallback(const sensor_msgs::msg::
   *accumulated_cloud_ += *scan;
 }
 
+//SE(3)对数映射，与 small_gicp::se3_exp 约定一致（旋转在前）
 Eigen::Matrix<double, 6, 1>SmallGicpRelocalizationNode::se3_log(const Eigen::Isometry3d & T)
 {
   Eigen::Matrix<double, 6, 1> xi;
@@ -271,6 +272,7 @@ Eigen::Matrix<double, 6, 1>SmallGicpRelocalizationNode::se3_log(const Eigen::Iso
   return xi;
 }
 
+//卡方门限计算
 double SmallGicpRelocalizationNode::chi2_quantile(int dof, double alpha)
 {
   // 标准正态单边分位数查表（线性插值）
@@ -295,7 +297,6 @@ double SmallGicpRelocalizationNode::chi2_quantile(int dof, double alpha)
 }
 
 //细配准置信度检测
-// ===== [RELOC-FIX] 签名扩展：传入先验位姿与粗/细配准模式；移除内部对 previous_result_t_ 的修改 =====
 bool SmallGicpRelocalizationNode::reloc_checker(const small_gicp::RegistrationResult & result,const Eigen::Isometry3d & prior,bool coarse_mode)
 {
   if (!enable_reloc_check_) {
@@ -384,6 +385,7 @@ bool SmallGicpRelocalizationNode::reloc_checker(const small_gicp::RegistrationRe
   return true;
 }
 
+//粗配准
 bool SmallGicpRelocalizationNode::rough_match()
 {
   if (!rough_source || !rough_target || rough_source->empty() || rough_target->empty())
@@ -425,7 +427,8 @@ bool SmallGicpRelocalizationNode::rough_match()
   pcl::CorrespondencesPtr correspondences(new pcl::Correspondences);
   corr_est_.determineCorrespondences(*correspondences);
 
-  if (correspondences->size() < 3) {
+  if (correspondences->size() < 3)
+  {
     RCLCPP_WARN(this->get_logger(), "[ROUGH] too few FPFH correspondences: %zu", correspondences->size());
     return false;
   }
@@ -444,15 +447,14 @@ bool SmallGicpRelocalizationNode::rough_match()
   pcl::CorrespondencesPtr inliers(new pcl::Correspondences);
   ransac.getRemainingCorrespondences(*correspondences, *inliers);
 
-  if (static_cast<int>(inliers->size()) < ransac_min_inliers_) {
-    RCLCPP_WARN(
-      this->get_logger(), "[ROUGH] RANSAC inliers too few: %zu < %d (raw: %zu)",
+  if (static_cast<int>(inliers->size()) < ransac_min_inliers_)
+  {
+    RCLCPP_WARN(this->get_logger(), "[ROUGH] RANSAC inliers too few: %zu < %d (raw: %zu)",
       inliers->size(), ransac_min_inliers_, correspondences->size());
     return false;
   }
 
-  RCLCPP_INFO(
-    this->get_logger(), "[ROUGH] RANSAC inliers: %zu / %zu",
+  RCLCPP_INFO(this->get_logger(), "[ROUGH] RANSAC inliers: %zu / %zu",
     inliers->size(), correspondences->size());
 
   //SVD估计刚性变换（使用 RANSAC 内点）
@@ -474,15 +476,22 @@ void SmallGicpRelocalizationNode::performRegistration()
   }
 
   // ===== ##2026-10-20## [RELOC-FIX] P2-2: 细配准源点云使用 fine_leaf_size =====
-  source_ = small_gicp::voxelgrid_sampling_omp<
-    pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
+  source_ = small_gicp::voxelgrid_sampling_omp<pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
     *accumulated_cloud_, fine_leaf_size_);//downsample the accumulated_cloud to 'fine_leaf_size_' and put it into 'source_'
+  
+  //////////////////////////////--------------------------////////////////////////////////
 
-  small_gicp::estimate_covariances_omp(*source_, num_neighbors_, num_threads_);//get covariance with 'num_threads'
+  if(!source_)
+  {
+    return;
+  }
+
+  small_gicp::estimate_covariances_omp(*source_, num_neighbors_, num_threads_);//计算单点协方差矩阵
 
   source_tree_ = std::make_shared<small_gicp::KdTree<pcl::PointCloud<pcl::PointCovariance>>> (
     source_, small_gicp::KdTreeBuilderOMP(num_threads_));//source_tree_先验点云地图中的kdtree
-  if (!source_ || !source_tree_) {
+  if (!source_tree_)
+  {
     return;
   }
 
@@ -491,7 +500,8 @@ void SmallGicpRelocalizationNode::performRegistration()
   const bool coarse_mode = !fine_trust_;
   Eigen::Isometry3d prior = previous_result_t_;
 
-  if (coarse_mode) {
+  if (coarse_mode)
+  {
     // ===== ##2026-10-20## [RELOC-FIX] P2-2: 粗配准源点云按 coarse_leaf_size 真正降采样 =====
     // 必须与 rough_target 使用同一体素尺寸，否则两侧 FPFH 描述子的尺度不一致，
     // 匹配率极低。这里从 source_ 出发（已是 fine_leaf_size，点数远少于原始累积帧）。
@@ -510,14 +520,13 @@ void SmallGicpRelocalizationNode::performRegistration()
       const Eigen::Isometry3d delta = rough_result_t_ * previous_result_t_.inverse();
       const double d_trans = delta.translation().norm();
       const double d_rot_deg = Eigen::AngleAxisd(delta.rotation()).angle() * kRadToDeg;
-      if (
-        d_trans > coarse_max_translation_delta_ || d_rot_deg > coarse_max_rotation_delta_deg_) {
-        RCLCPP_WARN(
-          this->get_logger(),
+      if (d_trans > coarse_max_translation_delta_ || d_rot_deg > coarse_max_rotation_delta_deg_) {
+        RCLCPP_WARN(this->get_logger(),
           "[ROUGH] coarse result rejected: delta t=%.2f m (limit %.2f), r=%.1f deg (limit %.1f)",
           d_trans, coarse_max_translation_delta_, d_rot_deg, coarse_max_rotation_delta_deg_);
         prior = previous_result_t_;
-      } else {
+      } else 
+      {
         prior = rough_result_t_;   // 关键：用粗配准结果作为细配准初值
       }
     } else {
@@ -537,7 +546,6 @@ void SmallGicpRelocalizationNode::performRegistration()
 
   auto result = register_->align(*target_, *source_, *target_tree_, prior);//计算并迭代'target'和'source'的刚体变换矩阵
 
-  // ===== [RELOC-FIX] 用局部 accepted 表示检查结果；只有"收敛且通过"才切换状态 =====
   const bool accepted = reloc_checker(result, prior, coarse_mode);//细配准置信度检测
 
   if (result.converged && accepted) {
@@ -550,10 +558,10 @@ void SmallGicpRelocalizationNode::performRegistration()
       "Relocalization rejected (converged=%d, accepted=%d), fallback to coarse registration.",
       result.converged, accepted);
   }
-
   accumulated_cloud_->clear();
 }
 
+//维护map系下的odom坐标 用tf_future_offset_sec_参前推时间戳
 void SmallGicpRelocalizationNode::publishTransform()
 {
   if (result_t_.matrix().isZero()) {
@@ -587,6 +595,7 @@ void SmallGicpRelocalizationNode::publishTransform()
   tf_broadcaster_->sendTransform(transform_stamped);
 }
 
+//位姿初始化回调
 void SmallGicpRelocalizationNode::initialPoseCallback(
   const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
 {

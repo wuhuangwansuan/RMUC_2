@@ -50,7 +50,9 @@ private:
   void performRegistration();
   void publishTransform();
   void initialPoseCallback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
-
+  //////////////////////////////--------------------------////////////////////////////////
+  void pointcloudAddManager(const pcl::PointCloud<pcl::PointXYZ> & origin_pointcloud_ ,const int & down_size_point_num ,float & leaf_size);
+  
   // ===== [RELOC-FIX] P2-2/P2-3: 粗配准改为返回成功与否，便于失败时回退 =====
   bool rough_match();
   // ===== [RELOC-FIX] 检查函数改为纯检查：先验与模式由参数传入，不再修改成员状态 =====

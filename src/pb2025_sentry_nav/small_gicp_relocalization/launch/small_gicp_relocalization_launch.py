@@ -42,7 +42,7 @@ def generate_launch_description():
                 "odom_frame": "odom",
                 "base_frame": "",
                 "lidar_frame": "",
-                "prior_pcd_file": "",
+                "prior_pcd_file": "/home/whws/code/RMUC_2/src/pb2025_sentry_nav/small_point_lio/pcd/scan.pcd",
                 "input_cloud_topic": "cloud_registered",
             }
         ],
