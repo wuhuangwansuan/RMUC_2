@@ -1,0 +1,21 @@
+# =============================================================================
+# nav_sfc 先验平面地图参数（格式与 nav2 map_server 一致：yaml + pgm/png）
+#
+# 用法（独立调试节点）：
+#   ros2 run nav_sfc prior_map_node --ros-args \
+#       --params-file $(ros2 pkg prefix nav_sfc)/share/nav_sfc/config/prior_map.yaml \
+#       -p enabled:=true \
+#       -p yaml_path:=/home/whws/code/RMUC_2/src/pb2025_sentry_nav/pb2025_nav_bringup/map/simulation/rmuc_2025.yaml
+#
+# 先验地图是 planner 的可选项：enabled=false 时完全不读文件，
+# 规划器使用在线建图；enabled=true 但加载失败时只报错，不影响节点运行。
+# 注意：分辨率、原点、negate、occupied/free 阈值都从 nav2 yaml 读取，这里不再重复配置。
+# =============================================================================
+prior_map_node:
+  ros__parameters:
+    enabled: false     # 是否启用先验地图
+    yaml_path: ""      # nav2 地图 yaml 路径（image 相对 yaml 解析）
+    frame_id: "map"    # 覆盖 map_server 默认的 map 系；空串表示不覆盖
+    topic_name: "map"  # 输出话题，与 nav2 map_server 同名，需要共存时可改或 remap
+
+

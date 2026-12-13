@@ -22,6 +22,7 @@
 #include "sensor_msgs/msg/point_cloud2.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
+#include "tf2_ros/transform_broadcaster.h"
 
 namespace loam_interface
 {
@@ -44,15 +45,26 @@ private:
 
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
+  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
 
   std::string state_estimation_topic_;
   std::string registered_scan_topic_;
   std::string odom_frame_;
+  std::string base_odom_frame_;
   std::string lidar_frame_;
   std::string base_frame_;
 
   bool base_frame_to_lidar_initialized_;
+  // LIO 启动收敛期：前若干帧位姿尚未稳定（重力方向修正会导致世界系跳变），
+  // 必须跳过后再取 T0，否则 odom 基线会带一个每次启动都不一样的旋转偏差
+  int odom_frame_count_ = 0;
+  int init_skip_frames_ = 50;
+  // 常量外参：T_base_frame <- lidar_frame
   tf2::Transform tf_odom_to_lidar_odom_;
+  // 初始时刻 LIO 位姿的逆：T_lidar <- lidar_odom(t0)
+  tf2::Transform tf_lidar_odom_init_inv_;
+  // 点云变换：T_new_odom <- lidar_odom = ext * T0^-1
+  tf2::Transform tf_map_to_lidar_odom_;
 };
 
 }  // namespace loam_interface

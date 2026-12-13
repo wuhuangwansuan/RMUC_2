@@ -89,7 +89,7 @@ def generate_launch_description():
     )
 
     declare_origin_map_file_name_node = DeclareLaunchArgument(
-        "origin_map_file_name",default_value=os.path.join(bringup_dir, "map","origin", "origin"),
+        "origin_map_file_name",default_value=os.path.join(bringup_dir, "map","origin", "test_rog_map"),
         description= "map file to help nav when slam.",
     )
 
@@ -127,7 +127,7 @@ def generate_launch_description():
         parameters=[configured_params],
         arguments=["--ros-args", "--log-level", log_level],
         remappings=[
-            ("cloud_in", "terrain_map"),
+            ("cloud_in", "registered_scan"),
             ("scan", "obstacle_scan"),
         ],
     )
@@ -139,8 +139,7 @@ def generate_launch_description():
         output="screen",
         respawn=use_respawn,
         respawn_delay=2.0,
-        parameters=[configured_params,
-                    {"map_file_name":origin_map_file_name}],
+        parameters=[configured_params,],
         arguments=["--ros-args", "--log-level", log_level],
         remappings=[
             ("/map", "map"),
@@ -148,23 +147,6 @@ def generate_launch_description():
             ("/map_updates", "map_updates"),
         ],
     )
-
-    start_fastlio_node = Node(
-        package="fast_lio",
-        executable="fastlio_mapping",
-        name="fastlio",
-        output="screen",
-        respawn=use_respawn,
-        respawn_delay=2.0,
-        parameters=[
-            configured_params,
-            {"pcd_save.pcd_save_en": True},
-        ],
-        arguments=["--ros-args", "--log-level", log_level],
-        remappings=[("Odometry", "aft_mapped_to_init")],
-    )
-
-
 
     ld = LaunchDescription()
 
@@ -183,7 +165,5 @@ def generate_launch_description():
 
     ld.add_action(start_pointcloud_to_laserscan_node)
     ld.add_action(start_sync_slam_toolbox_node)
-    ld.add_action(start_fastlio_node)
-    # ld.add_action(start_static_transform_node)
 
     return ld

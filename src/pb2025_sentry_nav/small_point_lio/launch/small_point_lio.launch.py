@@ -32,27 +32,7 @@ def generate_launch_description():
         ],
     )
 
-    static_base_link_to_livox_frame = Node(
-        package="tf2_ros",
-        executable="static_transform_publisher",
-        arguments=[
-            "--x",
-            "0.0",
-            "--y",
-            "0.0",
-            "--z",
-            "0.0",
-            "--roll",
-            "0.0",
-            "--pitch",
-            "0.0",
-            "--yaw",
-            "0.0",
-            "--frame-id",
-            "base_link",
-            "--child-frame-id",
-            "right_lidar",
-        ],
-    )
-
-    return LaunchDescription([declare_save_pcd_cmd,small_point_lio_node, static_base_link_to_livox_frame])
+    ld = LaunchDescription()
+    ld.add_action(declare_save_pcd_cmd)
+    ld.add_action(small_point_lio_node)
+    return ld

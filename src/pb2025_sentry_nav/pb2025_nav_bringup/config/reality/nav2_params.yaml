@@ -81,11 +81,12 @@ fastlio:
 loam_interface:                        #fastlio输出的里程计是lio_odom作为odom_frame_id，在这里我们给他重新映射为odom
   ros__parameters:
     use_sim_time: False
-    state_estimation_topic: "aft_mapped_to_init" #改用small_point_lio后为Odomtry，这里先不改动
+    state_estimation_topic: "Odometry"    #small_point_lio 以绝对名 /Odometry 发布
     registered_scan_topic: "cloud_registered"
     odom_frame: "odom"
     base_frame: "base_footprint"
     lidar_frame: "right_lidar"
+    init_skip_frames: 50                 # LIO 启动后约 30 帧才完成重力对齐，跳过收敛期再锁 T0
 
 sensor_scan_generation:
   ros__parameters:
@@ -244,10 +245,18 @@ pointcloud_to_laserscan:
   ros__parameters:
     use_sim_time: False
     target_frame: base_footprint
-    min_height: -0.5
-    max_height: 6.0
-    min_intensity: 0.1
-    max_intensity: 2.0
+    # [SLAM] base_footprint 就在地面(z≈0)，原 min_height=-0.5 会把车前方 ~1.7 m 内的
+    # 地板点全部带入 2D 扫描（MID360 垂直 FOV 下限 -7°）；LIO 的 z/pitch 微抖会让地面环
+    # 在地图里闪烁/拖影。抬高到 0.1 形成干净的水平切片，扫描匹配更稳；max 压到 2.0 滤掉天花板。
+    min_height: 0.1
+    max_height: 2.0
+    # [关键修正] small_point_lio 发布 registered_scan 时把 intensity 硬编码为 0
+    # （small_point_lio_node.cpp 里 `*pointer = 0;`），min_intensity=0.1 会把
+    # 所有点滤掉，/obstacle_scan 全是 inf，slam_toolbox 拿不到任何有效扫描、
+    # 地图始终 0x0（rviz 报 could not transform [] to [odom]）。
+    # 若以后 small_point_lio 透传 Livox 真实反射率（约 2~208），把 max 改回合适值即可。
+    min_intensity: 0.0
+    max_intensity: 255.0
     angle_min: -3.1415926                   # -M_PI/2
     angle_max: 3.1415926                    # M_PI/2
     angle_increment: 0.00872665             # M_PI/360.0
@@ -259,78 +268,81 @@ pointcloud_to_laserscan:
 slam_toolbox:
   ros__parameters:
     # https://github.com/SteveMacenski/slam_toolbox/tree/humble?#configuration
-    solver_plugin: solver_plugins::CeresSolver
-    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
-    ceres_preconditioner: SCHUR_JACOBI
-    ceres_trust_strategy: LEVENBERG_MARQUARDT
-    ceres_dogleg_type: TRADITIONAL_DOGLEG
-    ceres_loss_function: None
+    solver_plugin: solver_plugins::CeresSolver    # 求解器插件：使用 Ceres 做非线性优化
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY   # 线性求解器：稀疏法方程 Cholesky 分解
+    ceres_preconditioner: SCHUR_JACOBI            # 预条件器：Schur 补 + Jacobi，加速求解
+    ceres_trust_strategy: LEVENBERG_MARQUARDT     # 信赖域策略：LM（阻尼高斯-牛顿）
+    ceres_dogleg_type: TRADITIONAL_DOGLEG         # Dogleg 类型（仅信赖域策略选 DOGLEG 时生效）
+    ceres_loss_function: None                     # 核函数，None 表示普通最小二乘
 
-    odom_topic: /lidar_odometry
-    odom_frame: odom
-    map_frame: map
-    base_frame: base_footprint
-    scan_topic: obstacle_scan
-    use_map_saver: true
-    mode: mapping
+    odom_topic: /lidar_odometry                   # 里程计话题（LIO 输出）
+    odom_frame: odom                              # 里程计坐标系
+    map_frame: map                                # 地图坐标系
+    base_frame: base_footprint                    # 机器人基座坐标系
+    scan_topic: obstacle_scan                     # 输入 2D 激光话题（pointcloud_to_laserscan 输出）
+    use_map_saver: true                           # 允许通过服务保存地图
+    mode: mapping                                 # 运行模式：mapping=建图 / localization=定位
 
     # if you'd like to immediately start continuing a map at a given pose
     # or at the dock, but they are mutually exclusive, if pose is given
     # will use pose
-    map_file_name: origin_map_file_name                    #use origin map help robot nav when slam //现在还没有生成.posegraph格式的地图
-    map_start_pose: [0.0, 0.0, 0.0]              #set robot start pose at origin map,[x,y,yaw]
+    # map_file_name: origin_map_file_name                    #use origin map help robot nav when slam //现在还没有生成.posegraph格式的地图
+    # map_start_pose: [0.0, 0.0, 0.0]              #set robot start pose at origin map,[x,y,yaw]
     # map_start_at_dock: true
 
-    debug_logging: false
-    throttle_scans: 1
-    scan_queue_size: 10
-    transform_publish_period: 0.2                # if 0 never publishes odometry///////////////////////////////从0修改至0.2，不知道有什么影响，正在查
-    map_update_interval: 0.5
-    resolution: 0.05
-    min_laser_range: 0.3                         # for rastering images
-    max_laser_range: 10.0                         # for rastering images
-    minimum_time_interval: 0.2
-    transform_timeout: 0.2
-    tf_buffer_duration: 10.
-    stack_size_to_use: 40000000                   # program needs a larger stack size to serialize large maps
-    enable_interactive_mode: true
+    debug_logging: false                          # 是否输出调试日志
+    throttle_scans: 1                             # 每 N 帧扫描处理一帧（1=全部处理，可降负载）
+    scan_queue_size: 10                           # 扫描消息队列长度
+    transform_publish_period: 0.2                 # 发布 map->odom TF 的周期（秒），0=不发布；由 0 改为 0.2 保证 TF 连续
+    map_update_interval: 0.5                      # 栅格地图刷新间隔（秒）
+    resolution: 0.05                              # 地图分辨率（米/像素）
+    min_laser_range: 0.3                          # 光栅化使用的最小激光距离（米）
+    max_laser_range: 10.0                         # 光栅化使用的最大激光距离（米）
+    minimum_time_interval: 0.2                    # 两次处理扫描的最小时间间隔（秒）
+    transform_timeout: 0.2                        # 查询 TF 的超时时间（秒）
+    tf_buffer_duration: 10.                       # TF 缓存时长（秒）
+    stack_size_to_use: 40000000                   # 序列化大地图所需栈空间（字节）
+    enable_interactive_mode: true                 # 允许 RViz 交互设定初始位姿（手动重定位）
 
     # General Parameters
-    use_scan_matching: false
-    use_scan_barycenter: true
-    minimum_travel_distance: 0.1
-    minimum_travel_heading: 0.1
-    scan_buffer_size: 10
-    scan_buffer_maximum_scan_distance: 10.0
-    link_match_minimum_response_fine: 0.1
-    link_scan_maximum_distance: 1.5
-    loop_search_maximum_distance: 3.0
-    do_loop_closing: false
-    loop_match_minimum_chain_size: 10
-    loop_match_maximum_variance_coarse: 3.0
-    loop_match_minimum_response_coarse: 0.35
-    loop_match_minimum_response_fine: 0.45
+    # [SLAM] 必须打开扫描匹配：原 false 时 karto 只按 odom 位姿放扫描（纯栅格化），
+    # LIO 里程计漂移会 1:1 变成地图漂移；打开后由扫描匹配纠偏。
+    use_scan_matching: true                       # 启用扫描匹配，用激光纠正里程计漂移
+    use_scan_barycenter: true                     # 用扫描重心作为匹配参考点
+    minimum_travel_distance: 0.1                  # 平移超过该距离（米）才加入新扫描
+    minimum_travel_heading: 0.1                   # 旋转超过该角度（弧度）才加入新扫描
+    scan_buffer_size: 10                          # 扫描缓存帧数（供回环检测使用）
+    scan_buffer_maximum_scan_distance: 10.0       # 进入缓存的扫描最大有效距离（米）
+    link_match_minimum_response_fine: 0.1         # 建立扫描间链接的精匹配最小响应
+    link_scan_maximum_distance: 1.5               # 可建立链接的两扫描最大间距（米）
+    loop_search_maximum_distance: 3.0             # 回环候选搜索的最大距离（米）
+    # [SLAM] 打开回环检测：重访起点附近时纠正累积漂移（阈值见下方 loop_* 参数）
+    do_loop_closing: true                         # 启用回环检测
+    loop_match_minimum_chain_size: 10             # 构成回环所需的最小链长度
+    loop_match_maximum_variance_coarse: 3.0       # 回环粗匹配允许的最大方差
+    loop_match_minimum_response_coarse: 0.35      # 回环粗匹配最小响应阈值
+    loop_match_minimum_response_fine: 0.45        # 回环精匹配最小响应阈值
 
     # Correlation Parameters - Correlation Parameters
-    correlation_search_space_dimension: 0.5
-    correlation_search_space_resolution: 0.01
-    correlation_search_space_smear_deviation: 0.1
+    correlation_search_space_dimension: 0.5       # 扫描匹配相关搜索窗口大小（米）
+    correlation_search_space_resolution: 0.01     # 扫描匹配相关搜索分辨率（米）
+    correlation_search_space_smear_deviation: 0.1 # 相关面高斯平滑程度（越大越平滑）
 
     # Correlation Parameters - Loop Closure Parameters
-    loop_search_space_dimension: 8.0
-    loop_search_space_resolution: 0.05
-    loop_search_space_smear_deviation: 0.03
+    loop_search_space_dimension: 8.0              # 回环相关搜索窗口大小（米）
+    loop_search_space_resolution: 0.05            # 回环相关搜索分辨率（米）
+    loop_search_space_smear_deviation: 0.03       # 回环相关面高斯平滑程度
 
     # Scan Matcher Parameters
-    distance_variance_penalty: 5.5
-    angle_variance_penalty: 5.0
+    distance_variance_penalty: 5.5                # 平移差惩罚系数：越大越倾向小位移匹配
+    angle_variance_penalty: 5.0                   # 角度差惩罚系数：越大越倾向小旋转匹配
 
-    fine_search_angle_offset: 0.00349
-    coarse_search_angle_offset: 0.349
-    coarse_angle_resolution: 0.0349
-    minimum_angle_penalty: 0.9
-    minimum_distance_penalty: 0.5
-    use_response_expansion: true
+    fine_search_angle_offset: 0.00349             # 精搜索角度范围（弧度，约 0.2°）
+    coarse_search_angle_offset: 0.349             # 粗搜索角度范围（弧度，约 20°）
+    coarse_angle_resolution: 0.0349               # 粗搜索角度步长（弧度，约 2°）
+    minimum_angle_penalty: 0.9                    # 角度惩罚下限
+    minimum_distance_penalty: 0.5                 # 距离惩罚下限
+    use_response_expansion: true                  # 匹配响应不足时自动扩大搜索范围
 
 bt_navigator:
   ros__parameters:
@@ -573,6 +585,14 @@ global_costmap:
       global_frame: map
       robot_base_frame: gimbal_yaw_fake
       resolution: 0.05
+      # 没有 map_server 时 StaticLayer 不会用地图撑开代价地图，会退化成默认的
+      # 5 m x 5 m、原点 (0,0)。机器人一旦不在该范围内，Costmap2DROS::updateMap()
+      # 会打印 "Robot is out of bounds of the costmap!" 并提前返回，current_ 永不置位，
+      # 于是 PlannerServer::waitForCostmap() 无限自旋，ComputePathToPose 永远不返回。
+      width: 40
+      height: 40
+      origin_x: -20.0
+      origin_y: -20.0
       robot_radius: 0.2
       footprint: "[[-0.3, -0.3],[-0.3, 0.3], [0.3, 0.3], [0.3, -0.3]]"
       track_unknown_space: true

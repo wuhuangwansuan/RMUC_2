@@ -25,7 +25,11 @@ namespace small_point_lio {
         filtered_points.reserve(pointcloud.size());
         for (size_t i = 0; i < pointcloud.size(); i++) {
             const auto &point = pointcloud[i];
-            if (point.timestamp >= last_timestamp_dense_point) {
+            // 距离过滤（雷达自身坐标系）同时作用于发布点云与滤波点云，
+            // 避免激光原点处（盲区/壳体反射）的点一直被发布出去。
+            const float dist = point.position.squaredNorm();
+            const bool in_range = dist >= parameters->min_distance_squared && dist <= parameters->max_distance_squared;
+            if (point.timestamp >= last_timestamp_dense_point && in_range) {
                 dense_points.push_back(point);
             }
             if (i % parameters->point_filter_num != 0) {
@@ -34,8 +38,7 @@ namespace small_point_lio {
             if (point.timestamp < last_timestamp_lidar) {
                 continue;
             }
-            float dist = point.position.squaredNorm();
-            if (dist < parameters->min_distance_squared || dist > parameters->max_distance_squared) {
+            if (!in_range) {
                 continue;
             }
             filtered_points.push_back(point);

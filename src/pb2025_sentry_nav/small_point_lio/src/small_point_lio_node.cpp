@@ -21,9 +21,10 @@ namespace small_point_lio {
         std::string imu_topic = declare_parameter<std::string>("imu_topic");
         std::string lidar_type = declare_parameter<std::string>("lidar_type");
         std::string lidar_frame = declare_parameter<std::string>("lidar_frame");
+        std::string pcd_save_file = declare_parameter<std::string>("pcd_save_file");
         bool save_pcd = declare_parameter<bool>("save_pcd");
         save_pcd_ = save_pcd;
-        pcd_save_path_ = ROOT_DIR + "/pcd/scan.pcd";
+        pcd_save_path_ = ROOT_DIR + pcd_save_file;
         small_point_lio = std::make_unique<small_point_lio::SmallPointLio>(*this);
         odometry_publisher = create_publisher<nav_msgs::msg::Odometry>("/Odometry", 1000);
         pointcloud_publisher = create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 1000);
@@ -108,33 +109,16 @@ namespace small_point_lio {
             // odometry_msg.twist.twist.angular.y = odometry.angular_velocity.y();
             // odometry_msg.twist.twist.angular.z = odometry.angular_velocity.z();
 
-            tf_broadcaster->sendTransform(transform_stamped);
+            //删除tf_broadcaster->sendTransform(transform_stamped); tf转由loam_interface_node发布
+            // tf_broadcaster->sendTransform(transform_stamped);
             odometry_publisher->publish(odometry_msg);
         });
-        small_point_lio->set_pointcloud_callback([this, save_pcd, lidar_frame](const std::vector<Eigen::Vector3f> &pointcloud) {
+        small_point_lio->set_pointcloud_callback([this, save_pcd](const std::vector<Eigen::Vector3f> &pointcloud) {
             if (pointcloud_publisher->get_subscription_count() > 0) {
                 builtin_interfaces::msg::Time time_msg;
                 time_msg.sec = std::floor(last_odometry.timestamp);
                 time_msg.nanosec = static_cast<uint32_t>((last_odometry.timestamp - time_msg.sec) * 1e9);
 
-                geometry_msgs::msg::TransformStamped lidar_frame_to_base_link_transform;
-                try {
-                    lidar_frame_to_base_link_transform = tf_buffer->lookupTransform("base_link", lidar_frame, time_msg);
-                } catch (tf2::TransformException &ex) {
-                    RCLCPP_ERROR(rclcpp::get_logger("small_point_lio"), "Failed to lookup transform from %s to base_link: %s", lidar_frame.c_str(), ex.what());
-                    return;
-                }
-                Eigen::Vector3f lidar_frame_to_base_link_T;
-                lidar_frame_to_base_link_T << static_cast<float>(lidar_frame_to_base_link_transform.transform.translation.x),
-                        static_cast<float>(lidar_frame_to_base_link_transform.transform.translation.y),
-                        static_cast<float>(lidar_frame_to_base_link_transform.transform.translation.z);
-                Eigen::Matrix3f lidar_frame_to_base_link_R =
-                        Eigen::Quaternionf(
-                                static_cast<float>(lidar_frame_to_base_link_transform.transform.rotation.w),
-                                static_cast<float>(lidar_frame_to_base_link_transform.transform.rotation.x),
-                                static_cast<float>(lidar_frame_to_base_link_transform.transform.rotation.y),
-                                static_cast<float>(lidar_frame_to_base_link_transform.transform.rotation.z))
-                                .toRotationMatrix();
                 sensor_msgs::msg::PointCloud2 msg;
                 msg.header.stamp = time_msg;
                 msg.header.frame_id = "odom";
@@ -166,15 +150,13 @@ namespace small_point_lio {
                 msg.point_step = 16;
                 msg.row_step = msg.width * msg.point_step;
                 msg.data.resize(msg.row_step * msg.height);
-                Eigen::Vector3f transformed_point;
                 auto pointer = reinterpret_cast<float *>(msg.data.data());
                 for (const auto &point: pointcloud) {
-                    transformed_point = lidar_frame_to_base_link_R * point + lidar_frame_to_base_link_T;
-                    *pointer = transformed_point.x();
+                    *pointer = point.x();
                     ++pointer;
-                    *pointer = transformed_point.y();
+                    *pointer = point.y();
                     ++pointer;
-                    *pointer = transformed_point.z();
+                    *pointer = point.z();
                     ++pointer;
                     *pointer = 0;
                     ++pointer;

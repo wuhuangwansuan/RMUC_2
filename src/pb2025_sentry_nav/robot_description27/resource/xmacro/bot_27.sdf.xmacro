@@ -78,12 +78,10 @@
         <!-- roll / pitch 由 GX_test_show.pcd 地平面标定: 地面法向 n = [-0.807707, 0.351012, 0.473709] -->
         <!-- yaw 为假设值 (地平面无法约束绕竖直轴旋转) -->
         <joint name="lidar_25_joint" type="fixed">
-            <!-- 差roll,yaw,pitch -->
-             <!-- 0 -0.260246 -0.209805 -1.9420926536 0 3.5681806536 -->
-              <!-- 0 -0.260246 -0.209805 0.23911 0.107338 -0.413468 -->
-            <pose relative_to="right_lidar">0 -0.260246 -0.209805 -0.23911 -0.107338 2.728125</pose> 
-            <parent>right_lidar</parent>
-            <child>base_footprint</child>
+            <!-- 正向：right_lidar 在 base_footprint 系下的位姿 -->
+            <pose relative_to="base_footprint">0.063712 -0.140181 0.209805 -0.261676 -0.000155 -2.715198</pose>
+            <parent>base_footprint</parent>
+            <child>right_lidar</child>
         </joint>
         <link name="right_lidar"/>
     </model>
