@@ -46,7 +46,7 @@ def generate_launch_description():
 
     declare_rviz_config_file_cmd = DeclareLaunchArgument(
         "rviz_config_file",
-        default_value=os.path.join(bringup_dir, "rviz", "esdf_rog_map.rviz"),
+        default_value=os.path.join(bringup_dir, "rviz", "nav_add_3D_planner.rviz"),
         description="Full path to the RVIZ config file to use",
     )
 
@@ -202,7 +202,7 @@ def generate_launch_description():
     # ld.add_action(static_map_to_odom_tf)
     ##//test node//#
 
-    # ld.add_action(rviz_cmd)
+    ld.add_action(rviz_cmd)
 
     return ld
 
