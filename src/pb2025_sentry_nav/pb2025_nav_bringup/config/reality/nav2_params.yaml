@@ -40,7 +40,7 @@ fastlio:
     preprocess:
       lidar_type: 1
       scan_line: 4
-      blind: 0.8
+      blind: 0.35
       crop_body_enable: true
       crop_body_negative: true
       crop_body_min_x: -0.4
@@ -417,7 +417,7 @@ controller_server:
           plugin: "nav2_mppi_controller::MPPIController"
           time_steps: 50  #增加到80，预测时域4.8s，让MPPI能看到冲过目标的后果
           model_dt: 0.05  #稍微放大步长，配合time_steps延长预测时域
-          batch_size: 1200 #控制器的采样数。
+          batch_size: 700 #控制器的采样数。
 
           vx_std: 0.3 #采样标准差 ≈ 期望巡航速度的 20~30%；原 0.6 配 vx_max 5.0 时大量采样落到地图外被丢弃
           vy_std: 0.3
@@ -447,7 +447,7 @@ controller_server:
           temperature: 0.4 #默认值：在“果断选最优”和“多轨迹平均求稳”之间平衡
           gamma: 0.015 #默认值：控制量正则化。0=关闭，末端加速突兀；0.1=过度平滑，响应变迟钝
           motion_model: "Omni" #控制器的运动模型。
-          visualize: false #是否可视化。
+          visualize: true #是否可视化。
           reset_period: 0.2 # (only in Humble)
           retry_attempt_limit: 1 #软重置的尝试次数
           regenerate_noises: true
@@ -583,7 +583,7 @@ global_costmap:
         track_unknown_space: true
         footprint_clearing_enabled: true
         publish_voxel_map: false
-        combination_method: 1   #这个参数定义了如何将体素网格层与其他成本地图层组合起来。常见的组合方法包括：0-覆盖（Overwrite）、1-最大值（Max）、2-平均值（Average）等。根据你的需求选择合适的组合方法，以确保机器人能够正确地识别障碍物和未知空间。
+        combination_method: 0   #这个参数定义了如何将体素网格层与其他成本地图层组合起来。常见的组合方法包括：0-覆盖（Overwrite）、1-最大值（Max）、2-平均值（Average）等。根据你的需求选择合适的组合方法，以确保机器人能够正确地识别障碍物和未知空间。
         mark_threshold: 0       # 这个参数定义了被认为是未知空间的点云点的强度阈值。机器人将忽略强度小于此值的点云点，这些点通常被认为是噪声或未观测到的区域。根据机器人的传感器特性和环境调整这个参数，以确保机器人能够正确地识别未知空间。
         origin_z: 0.0
         unknown_threshold: 5

@@ -14,6 +14,8 @@
 
 #include "fake_vel_transform/fake_vel_transform.hpp"
 
+#include <chrono>
+
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
@@ -125,11 +127,22 @@ void FakeVelTransform::syncCallback(
     current_cmd_vel = latest_cmd_vel_;
   }
 
+  const auto yaw_read_time = std::chrono::steady_clock::now();
   current_robot_base_angle_ = tf2::getYaw(odom_msg->pose.pose.orientation);
   float yaw_diff = current_robot_base_angle_;
   geometry_msgs::msg::Twist aft_tf_vel = transformVelocity(current_cmd_vel, yaw_diff);
 
   cmd_vel_chassis_pub_->publish(aft_tf_vel);
+  const auto publish_time = std::chrono::steady_clock::now();
+
+  const double elapsed_ms =
+    std::chrono::duration<double, std::milli>(publish_time - yaw_read_time).count();
+  const double odom_age_ms =
+    (this->get_clock()->now() - rclcpp::Time(odom_msg->header.stamp)).seconds() * 1e3;
+  RCLCPP_INFO(
+    get_logger(),
+    "yaw read -> cmd_vel_base_real_yaw publish: %.3f ms (odom age: %.3f ms)",
+    elapsed_ms, odom_age_ms);
 }
 
 void FakeVelTransform::publishTransform()

@@ -76,7 +76,7 @@ SensorScanGenerationNode::SensorScanGenerationNode(const rclcpp::NodeOptions & o
 
 void SensorScanGenerationNode::start_msg_Trans2SLAM(const pb_rm_interfaces::msg::GameStatus::SharedPtr msg)
 {
-  if (msg->game_progress != 4)//’2‘裁判系统自检，测试阶段先改为4
+  if (msg->game_progress != 0)//’2‘裁判系统自检，测试阶段先改为0
   {
     RCLCPP_INFO(this->get_logger(),"等待裁判系统发2开始比赛");
     return;
