@@ -18,6 +18,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(OpenMP REQUIRED)
+find_package(Threads REQUIRED)
 find_package(small_gicp QUIET)
 ament_auto_find_build_dependencies()
 
@@ -52,6 +53,7 @@ ament_auto_add_library(${PROJECT_NAME} SHARED
 
 target_link_libraries(${PROJECT_NAME}
   OpenMP::OpenMP_CXX
+  Threads::Threads
   ${SMALL_GICP_TARGET}   # [RELOC-FIX] 兼容两种 target 名
 )
 

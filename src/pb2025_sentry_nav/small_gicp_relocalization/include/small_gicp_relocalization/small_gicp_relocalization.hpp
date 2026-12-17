@@ -15,8 +15,12 @@
 #ifndef SMALL_GICP_RELOCALIZATION__SMALL_GICP_RELOCALIZATION_HPP_
 #define SMALL_GICP_RELOCALIZATION__SMALL_GICP_RELOCALIZATION_HPP_
 
+#include <condition_variable>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
@@ -43,10 +47,12 @@ class SmallGicpRelocalizationNode : public rclcpp::Node
 {
 public:
   explicit SmallGicpRelocalizationNode(const rclcpp::NodeOptions & options);
+  ~SmallGicpRelocalizationNode() override;
 
 private:
   void registeredPcdCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg);
   void loadGlobalMap(const std::string & file_name);
+  void registrationLoop();
   void performRegistration();
   void publishTransform();
   void initialPoseCallback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
@@ -133,7 +139,16 @@ private:
     register_;
 
   rclcpp::TimerBase::SharedPtr transform_timer_;
-  rclcpp::TimerBase::SharedPtr register_timer_;
+
+  // Protects accumulated_cloud_, last_scan_time_, current_scan_frame_id_,
+  // result_t_, previous_result_t_, and pose_generation_.
+  std::mutex state_mutex_;
+  uint64_t pose_generation_{0};
+
+  std::thread registration_thread_;
+  std::mutex registration_loop_mutex_;
+  std::condition_variable registration_loop_cv_;
+  bool stop_registration_{false};
 
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;

@@ -14,6 +14,8 @@
 
 #include "small_gicp_relocalization/small_gicp_relocalization.hpp"
 
+#include <chrono>
+
 #include "pcl/common/transforms.h"
 #include <pcl/point_types.h>
 #include "pcl_conversions/pcl_conversions.h"
@@ -202,13 +204,42 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
     "initialpose", 10,
     std::bind(&SmallGicpRelocalizationNode::initialPoseCallback, this, std::placeholders::_1));//获得初始位置
 
-  register_timer_ = this->create_wall_timer(
-    std::chrono::milliseconds(500),  // 2 Hz
-    std::bind(&SmallGicpRelocalizationNode::performRegistration, this));//细配准，计算纠正的坐标转换
-
   transform_timer_ = this->create_wall_timer(
     std::chrono::milliseconds(50),  // 20 Hz
     std::bind(&SmallGicpRelocalizationNode::publishTransform, this));//发布map系下的odom坐标
+
+  // 配准耗时较长，放到独立线程，避免阻塞 20 Hz 的 map->odom 发布。
+  registration_thread_ = std::thread(&SmallGicpRelocalizationNode::registrationLoop, this);
+}
+
+SmallGicpRelocalizationNode::~SmallGicpRelocalizationNode()
+{
+  {
+    std::lock_guard<std::mutex> lock(registration_loop_mutex_);
+    stop_registration_ = true;
+  }
+  registration_loop_cv_.notify_all();
+  if (registration_thread_.joinable()) {
+    registration_thread_.join();
+  }
+}
+
+void SmallGicpRelocalizationNode::registrationLoop()
+{
+  std::unique_lock<std::mutex> lock(registration_loop_mutex_);
+  while (rclcpp::ok()) {
+    if (registration_loop_cv_.wait_for(
+        lock, std::chrono::milliseconds(500), [this] { return stop_registration_; })) {
+      break;
+    }
+
+    lock.unlock();
+    performRegistration();
+    lock.lock();
+    if (stop_registration_) {
+      break;
+    }
+  }
 }
 
 void SmallGicpRelocalizationNode::loadGlobalMap(const std::string & file_name)
@@ -242,11 +273,12 @@ void SmallGicpRelocalizationNode::loadGlobalMap(const std::string & file_name)
 //接收实时点云，累积得到帧点云 accumulated_cloud_
 void SmallGicpRelocalizationNode::registeredPcdCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg)
 {
-  last_scan_time_ = msg->header.stamp;
-  current_scan_frame_id_ = msg->header.frame_id;
-
   pcl::PointCloud<pcl::PointXYZ>::Ptr scan(new pcl::PointCloud<pcl::PointXYZ>());
   pcl::fromROSMsg(*msg, *scan);
+
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  last_scan_time_ = msg->header.stamp;
+  current_scan_frame_id_ = msg->header.frame_id;
   *accumulated_cloud_ += *scan;
 }
 
@@ -466,30 +498,44 @@ bool SmallGicpRelocalizationNode::rough_match()
 //细配准，计算纠正的坐标转换 得到source_
 void SmallGicpRelocalizationNode::performRegistration()
 {
-  if (accumulated_cloud_->empty()) {
-    RCLCPP_WARN(this->get_logger(), "No accumulated points to process.");
-    return;
-  }else {
-    RCLCPP_DEBUG(this->get_logger(), "////Performing registration with %zu accumulated points ////", accumulated_cloud_->size());
+  pcl::PointCloud<pcl::PointXYZ>::Ptr cloud_to_process;
+  Eigen::Isometry3d previous_pose;
+  uint64_t generation_at_start;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (!accumulated_cloud_ || accumulated_cloud_->empty()) {
+      RCLCPP_WARN(this->get_logger(), "No accumulated points to process.");
+      return;
+    }
+    RCLCPP_DEBUG(
+      this->get_logger(), "////Performing registration with %zu accumulated points ////",
+      accumulated_cloud_->size());
+
+    cloud_to_process = accumulated_cloud_;
+    accumulated_cloud_ = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
+    previous_pose = previous_result_t_;
+    generation_at_start = pose_generation_;
   }
 
   // ===== ##2026-10-20## [RELOC-FIX] P2-2: 细配准源点云使用 fine_leaf_size =====
   source_ = small_gicp::voxelgrid_sampling_omp<
     pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
-    *accumulated_cloud_, fine_leaf_size_);//downsample the accumulated_cloud to 'fine_leaf_size_' and put it into 'source_'
+    *cloud_to_process, fine_leaf_size_);//downsample the accumulated_cloud to 'fine_leaf_size_' and put it into 'source_'
 
   small_gicp::estimate_covariances_omp(*source_, num_neighbors_, num_threads_);//get covariance with 'num_threads'
 
   source_tree_ = std::make_shared<small_gicp::KdTree<pcl::PointCloud<pcl::PointCovariance>>> (
     source_, small_gicp::KdTreeBuilderOMP(num_threads_));//source_tree_先验点云地图中的kdtree
   if (!source_ || !source_tree_) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    *accumulated_cloud_ += *cloud_to_process;
     return;
   }
 
   // ===== [RELOC-FIX] 粗配准结果作为细配准初值，保证粗/细配准真正衔接 =====
   // 细配准初值：粗配准模式下用粗配准结果，否则用上一帧可信位姿
   const bool coarse_mode = !fine_trust_;
-  Eigen::Isometry3d prior = previous_result_t_;
+  Eigen::Isometry3d prior = previous_pose;
 
   if (coarse_mode) {
     // ===== ##2026-10-20## [RELOC-FIX] P2-2: 粗配准源点云按 coarse_leaf_size 真正降采样 =====
@@ -507,7 +553,7 @@ void SmallGicpRelocalizationNode::performRegistration()
       // 平移/旋转修正量做一道硬门限（对应参数 coarse_max_translation_delta /
       // coarse_max_rotation_delta_deg）。
       static constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
-      const Eigen::Isometry3d delta = rough_result_t_ * previous_result_t_.inverse();
+      const Eigen::Isometry3d delta = rough_result_t_ * previous_pose.inverse();
       const double d_trans = delta.translation().norm();
       const double d_rot_deg = Eigen::AngleAxisd(delta.rotation()).angle() * kRadToDeg;
       if (
@@ -516,7 +562,7 @@ void SmallGicpRelocalizationNode::performRegistration()
           this->get_logger(),
           "[ROUGH] coarse result rejected: delta t=%.2f m (limit %.2f), r=%.1f deg (limit %.1f)",
           d_trans, coarse_max_translation_delta_, d_rot_deg, coarse_max_rotation_delta_deg_);
-        prior = previous_result_t_;
+        prior = previous_pose;
       } else {
         prior = rough_result_t_;   // 关键：用粗配准结果作为细配准初值
       }
@@ -524,7 +570,7 @@ void SmallGicpRelocalizationNode::performRegistration()
       RCLCPP_WARN(
         this->get_logger(),
         "[ROUGH] coarse registration failed, fallback to last trusted pose");
-      prior = previous_result_t_;
+      prior = previous_pose;
     }
   }
 
@@ -541,7 +587,12 @@ void SmallGicpRelocalizationNode::performRegistration()
   const bool accepted = reloc_checker(result, prior, coarse_mode);//细配准置信度检测
 
   if (result.converged && accepted) {
-    result_t_ = previous_result_t_ = result.T_target_source;//将估计位置替换为当前位置,即最终刚体变换
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      if (pose_generation_ == generation_at_start) {
+        result_t_ = previous_result_t_ = result.T_target_source;//将估计位置替换为当前位置,即最终刚体变换
+      }
+    }
     fine_trust_ = true;   // [RELOC-FIX] 进入"一直细配准"模式
   } else {
     fine_trust_ = false;  // [RELOC-FIX] 失去信任，下一轮重新做粗配准
@@ -550,13 +601,19 @@ void SmallGicpRelocalizationNode::performRegistration()
       "Relocalization rejected (converged=%d, accepted=%d), fallback to coarse registration.",
       result.converged, accepted);
   }
-
-  accumulated_cloud_->clear();
 }
 
 void SmallGicpRelocalizationNode::publishTransform()
 {
-  if (result_t_.matrix().isZero()) {
+  Eigen::Isometry3d result;
+  rclcpp::Time last_scan_time;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    result = result_t_;
+    last_scan_time = last_scan_time_;
+  }
+
+  if (result.matrix().isZero()) {
     return;
   }
 
@@ -565,12 +622,12 @@ void SmallGicpRelocalizationNode::publishTransform()
   // 使下游在略晚于扫描时刻查询时仍能命中该变换
   // （见 https://robotics.stackexchange.com/a/96615）
   transform_stamped.header.stamp =
-    last_scan_time_ + rclcpp::Duration::from_seconds(tf_future_offset_sec_);
+    last_scan_time + rclcpp::Duration::from_seconds(tf_future_offset_sec_);
   transform_stamped.header.frame_id = map_frame_;
   transform_stamped.child_frame_id = odom_frame_;
 
-  const Eigen::Vector3d translation = result_t_.translation();
-  const Eigen::Quaterniond rotation(result_t_.rotation());
+  const Eigen::Vector3d translation = result.translation();
+  const Eigen::Quaterniond rotation(result.rotation());
 
   transform_stamped.transform.translation.x = translation.x();
   transform_stamped.transform.translation.y = translation.y();
@@ -602,17 +659,25 @@ void SmallGicpRelocalizationNode::initialPoseCallback(
                                  msg->pose.pose.orientation.y, msg->pose.pose.orientation.z)
                                  .toRotationMatrix();
 
+  std::string scan_frame_id;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    scan_frame_id = current_scan_frame_id_;
+  }
+
   try {
     auto transform =
-      tf_buffer_->lookupTransform(robot_base_frame_, current_scan_frame_id_, tf2::TimePointZero);//由接受的实时点云获得当前预估的位置坐标
+      tf_buffer_->lookupTransform(robot_base_frame_, scan_frame_id, tf2::TimePointZero);//由接受的实时点云获得当前预估的位置坐标
     Eigen::Isometry3d robot_base_to_odom = tf2::transformToEigen(transform.transform);
     Eigen::Isometry3d map_to_odom = map_to_robot_base * robot_base_to_odom;
 
+    std::lock_guard<std::mutex> lock(state_mutex_);
     previous_result_t_ = result_t_ = map_to_odom;
+    ++pose_generation_;
   } catch (tf2::TransformException & ex) {
     RCLCPP_WARN(
       this->get_logger(), "Could not transform initial pose from %s to %s: %s",
-      robot_base_frame_.c_str(), current_scan_frame_id_.c_str(), ex.what());
+      robot_base_frame_.c_str(), scan_frame_id.c_str(), ex.what());
   }
 }
 

@@ -1,6 +1,6 @@
-# 005. 🔴 `small_gicp_relocalization` 注册回调阻塞同一节点内的 TF 发布（`map→odom` 冻结）
+# 005. ✅ `small_gicp_relocalization` 注册回调阻塞同一节点内的 TF 发布（`map→odom` 冻结）
 
-- **状态**：🔴 待修
+- **状态**：✅ 已修（2026-12-16，已通过编译与隔离烟测，**待实车复测**）
 - **发现日期**：2026-10-20
 - **影响面**：致命：`map→odom` 停止更新 → nav2 无法把目标位姿转到 costmap 系 → `follow_path` 直接 abort
 - **相关文件**：
@@ -323,3 +323,46 @@ int main(int argc, char ** argv)
 | 日期 | 处理人 | 改动 / 结论 |
 |------|--------|-------------|
 | 2026-10-20 | — | 定位到此问题；最小复现程序确认默认互斥组 + 单线程执行器会饿死 TF 定时器。待实施方案 A |
+| 2026-12-16 | Copilot | 已实施方案 A：配准移至独立 `std::thread`，与 20 Hz `map->odom` TF 发布解耦；`colcon build` 通过，隔离烟测 TF 20.00 Hz / 最大间隔 51.2 ms / SIGINT 正常退出；待实车复测 |
+
+### 实施详情（2026-12-16）
+
+- `src/pb2025_sentry_nav/small_gicp_relocalization/src/small_gicp_relocalization.cpp:212`
+  构造末尾启动独立配准线程 `registration_thread_`（`std::thread`）。
+- `src/pb2025_sentry_nav/small_gicp_relocalization/src/small_gicp_relocalization.cpp:215-243`
+  新增析构与 `registrationLoop()`：每轮配准完成后等待 500 ms 再执行下一轮；析构时置停止标志、通知条件变量并 `join()` 线程。移除了原来的 `register_timer_`，不再出现配准超时后定时器补触发导致的 `No accumulated points to process`。
+- `src/pb2025_sentry_nav/small_gicp_relocalization/src/small_gicp_relocalization.cpp:274-283`
+  `registeredPcdCallback()` 在锁外完成 `pcl::fromROSMsg`，仅在锁内更新 `last_scan_time_`、`current_scan_frame_id_` 并追加 `accumulated_cloud_`。
+- `src/pb2025_sentry_nav/small_gicp_relocalization/src/small_gicp_relocalization.cpp:499-604`
+  `performRegistration()` 开始配准时在锁内切走当前 `accumulated_cloud_` 并记录 `previous_result_t_` / `pose_generation_`；体素降采样、FPFH + RANSAC、GICP 均在无锁区执行；结束时仅在 `pose_generation_` 未变化时更新 `result_t_` / `previous_result_t_`，避免覆盖配准期间新收到的 `initialpose`。配准期间新到的扫描保留在新的 `accumulated_cloud_` 中供下一轮使用；早期失败路径也会把点云并回。
+- `src/pb2025_sentry_nav/small_gicp_relocalization/src/small_gicp_relocalization.cpp:606-645`
+  `publishTransform()` 只在短临界区内拷贝 `result_t_` 与 `last_scan_time_`，在锁外构造并发布 `map->odom`；GICP 配准不再阻塞 20 Hz TF 定时器。
+- `src/pb2025_sentry_nav/small_gicp_relocalization/src/small_gicp_relocalization.cpp:647-682`
+  `initialPoseCallback()` 在锁内读取 `current_scan_frame_id_`，并在更新 `result_t_` / `previous_result_t_` 时递增 `pose_generation_`。
+- `src/pb2025_sentry_nav/small_gicp_relocalization/include/small_gicp_relocalization/small_gicp_relocalization.hpp:143-151`
+  新增 `state_mutex_`、`pose_generation_`、`registration_thread_` 及配准线程停止所需的 mutex/condition_variable 成员。
+- `src/pb2025_sentry_nav/small_gicp_relocalization/CMakeLists.txt:21,56`
+  增加 `find_package(Threads REQUIRED)` 与 `Threads::Threads` 链接依赖。
+
+### 验证结果（2026-12-16）
+
+1. 编译：
+
+   ```bash
+   colcon build --packages-select small_gicp_relocalization --symlink-install
+   ```
+
+   结果：编译通过。
+
+2. 隔离烟雾测试（`ROS_DOMAIN_ID=77`，4000 点临时先验地图 + 10 Hz、2500 点合成 `registered_scan`，观测 6 s）：
+
+   - `/tf` 中 `map->odom` 共 120 帧，平均 **20.00 Hz**；
+   - 最大发布间隔 **51.2 ms**（阈值要求 < 200 ms）；
+   - 测试窗口内配准线程实际执行了重计算，TF 发布未中断；
+   - `SIGINT` 退出时线程正常回收，节点退出码 `0`。
+
+3. 待实车复测：
+
+   - [ ] 确认 `global_costmap` 不再刷 `Message Filter dropping message: frame 'odom' ...`；
+   - [ ] 确认导航时不再出现 `Lookup would require extrapolation into the future ... frame [map] to frame [odom]`；
+   - [ ] `tf2_echo map odom` 在配准运行期间无超过 0.2 s 的停顿。
