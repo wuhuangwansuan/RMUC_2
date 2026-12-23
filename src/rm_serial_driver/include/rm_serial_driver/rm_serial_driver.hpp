@@ -6,6 +6,7 @@
 #include <atomic>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <geometry_msgs/msg/twist.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <mutex>
 #include <pb_rm_interfaces/msg/event_data.hpp>
@@ -31,6 +32,8 @@
 
 namespace rm_serial_driver
 {
+struct SendPacket;
+
 class RMSerialDriver : public rclcpp::Node
 {
 public:
@@ -48,6 +51,8 @@ private:
   void sendStatusData(const std_msgs::msg::Int32::SharedPtr msg);
 
   void sendCombinedData();
+
+  void writePacket(SendPacket & packet);
 
   void sendTestData();
 
@@ -68,6 +73,7 @@ private:
   rclcpp::Publisher<pb_rm_interfaces::msg::RobotStatus>::SharedPtr referee_robot_status_pub_;
   rclcpp::Publisher<pb_rm_interfaces::msg::RfidStatus>::SharedPtr referee_rfid_status_pub_;
   rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr received_mode_pub_;
+  rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr sent_twist_pub_;
   // sub_
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr twist_sub_;
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr status_sub_;

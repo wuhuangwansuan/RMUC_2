@@ -40,7 +40,7 @@ fastlio:
     preprocess:
       lidar_type: 1
       scan_line: 4
-      blind: 0.35
+      blind: 0.38
       crop_body_enable: true
       crop_body_negative: true
       crop_body_min_x: -0.4
@@ -101,7 +101,7 @@ terrain_analysis:
     decayTime: 0.2                      # 点云时间差阈值 大于则不会被处理
     noDecayDis: 0.5                    # 点云距离阈值 小于该阈值不考虑时间差
     clearingDis: 10.0                    # 该距离外的点会被清除
-    useSorting: True                    # 这个参数开起来就能上坡了；如果 use_sorting,那么就以周围点中的分位点作为地面点，否则以最低点作为地面点；周围其余点相对于地面点的高度作为通过代价，所以对于坡面，有的点的代价是正，有的是负，就相互抵消了；不要与 consider_drop 同时开启，计算上会有冲突
+    useSorting: false                    # 这个参数开起来就能上坡了；如果 use_sorting,那么就以周围点中的分位点作为地面点，否则以最低点作为地面点；周围其余点相对于地面点的高度作为通过代价，所以对于坡面，有的点的代价是正，有的是负，就相互抵消了；不要与 consider_drop 同时开启，计算上会有冲突
     quantileZ: 0.75                      # useful if use_sorting is enabled.
     considerDrop: False                 # 考虑凹下去的地面,开启则将相对于地面点的高度取绝对值
     limitGroundLift: true
@@ -120,8 +120,8 @@ terrain_analysis:
     vehicleHeight: 0.5                  # 小于车辆高度的点才会进行处理
     voxelPointUpdateThre: 100
     voxelTimeUpdateThre: 1.0
-    minRelZ: -0.35                      # min_rel_z 以及 max_rel_z 限制了有效点云点的Z值范围，用于对天花板和地板进行处理
-    maxRelZ: 0.30
+    minRelZ: -0.38                     # 在lidar_odometry下，min_rel_z：以雷达实际高度为基准，过滤低于这个范围的点云
+    maxRelZ: 0.2                        # max_rel_z：过滤高于这个范围的点云
     disRatioZ: 0.08                      # Z 值的最大最小范围由这两个值决定，但是并不等于这两个值，是有一个比例关系的，距离机器人越远，限定范围就越大，这其中考虑了坡度
 
 
@@ -417,11 +417,11 @@ controller_server:
           plugin: "nav2_mppi_controller::MPPIController"
           time_steps: 50  #增加到80，预测时域4.8s，让MPPI能看到冲过目标的后果
           model_dt: 0.05  #稍微放大步长，配合time_steps延长预测时域
-          batch_size: 700 #控制器的采样数。
+          batch_size: 1000 #控制器的采样数。
 
-          vx_std: 0.3 #采样标准差 ≈ 期望巡航速度的 20~30%；原 0.6 配 vx_max 5.0 时大量采样落到地图外被丢弃
-          vy_std: 0.3
-          wz_std: 0.2
+          vx_std: 0.5 #采样标准差 ≈ 期望巡航速度的 20~30%；原 0.6 配 vx_max 5.0 时大量采样落到地图外被丢弃
+          vy_std: 0.5
+          wz_std: 0.1
 
           vx_max: 2.5
           vy_max: 2.5
@@ -442,7 +442,7 @@ controller_server:
           az_min: -3.0
 
           iteration_count: 1
-          prune_distance: 1.7 #高速下提前剪枝已通过的路径点
+          prune_distance: 5.5 #高速下提前剪枝已通过的路径点
           transform_tolerance: 0.3
           temperature: 0.4 #默认值：在“果断选最优”和“多轨迹平均求稳”之间平衡
           gamma: 0.015 #默认值：控制量正则化。0=关闭，末端加速突兀；0.1=过度平滑，响应变迟钝
@@ -463,22 +463,22 @@ controller_server:
           GoalCritic: #必须开启，否则机器人没有到达目标的动力
             enabled: true
             cost_power: 1
-            cost_weight: 5.0 #配合二次惩罚适当调整权重
-            threshold_to_consider: 2.0
+            cost_weight: 6.0 #配合二次惩罚适当调整权重
+            threshold_to_consider: 1.2
 
           ObstaclesCritic: #开启提供额外的障碍物排斥力
-            enabled: true
+            enabled: false
             cost_power: 1 # [关键修正] 原为 2：代价会被平方，障碍代价达 1e3~1e4，比其他 critic 大 2~3 个数量级，机器人只会“缩短在膨胀带里的停留时间”＝全程爬行
             repulsion_weight: 2.0 #排斥权重，降低以允许通过狭窄通道
             critical_weight: 20.0 #近距离障碍物惩罚，适当降低
             consider_footprint: false #用圆形近似，omni机器人更高效
             collision_cost: 10000.0
             collision_margin_distance: 0.10 # [关键修正] 该阈值比较的是“离障碍表面的距离”(distanceToObstacle 已扣除内切半径)。原 0.30 比整条膨胀带(0.24~0.35)还宽，等于每个膨胀带内的点都触发严惩；0.10 为官方默认值
-            near_goal_distance: 0.1
+            near_goal_distance: 0.3
 
           CostCritic: #通过 costmap 梯度引导避障
             enabled: true
-            cost_power: 2
+            cost_power: 1
             cost_weight: 2.5 #适当降低，减小膨胀区的排斥作用
             critical_cost: 253.0 #关键修正！只有 inscribed/lethal 才触发碰撞惩罚，不再把整个膨胀区都当碰撞
             consider_footprint: true
@@ -489,9 +489,9 @@ controller_server:
           PathFollowCritic: #必须开启，这是防止乱跑的核心
             enabled: true
             cost_power: 1
-            cost_weight: 6.0
-            offset_from_furthest: 6 #关注路径前方更远的点
-            threshold_to_consider: 1.0 #缩小关闭距离，让路径跟随一直引导到接近目标，防止圆周运动
+            cost_weight: 8.0
+            offset_from_furthest: 15 #关注路径前方更远的点
+            threshold_to_consider: 1.2 #缩小关闭距离，让路径跟随一直引导到接近目标，防止圆周运动
 
           PathAlignCritic: #让轨迹方向与路径对齐，高速下更平滑
             enabled: true
@@ -512,8 +512,8 @@ local_costmap:
       global_frame: odom
       robot_base_frame: gimbal_yaw_fake
       rolling_window: true
-      width: 10
-      height: 10
+      width: 13
+      height: 13
       resolution: 0.05
       robot_radius: 0.2                        # [注释补充] 配置了 footprint 时此参数被忽略；改机器人尺寸请改 footprint
       footprint: "[[-0.24, -0.24],[-0.24, 0.24], [0.24, 0.24], [0.24, -0.24]]"   # [注释补充] 0.6×0.6 m：内切半径 0.30，外接半径 0.424（膨胀半径应参考外接）
@@ -526,13 +526,13 @@ local_costmap:
         publish_voxel_map: false
         combination_method: 1                  # [注释修正] 0=Overwrite（覆盖），1=Maximum（取最大，当前值）；不存在 Average 选项。原注释把 0/1 含义写反了。
         mark_threshold: 0                      # [注释补充] 同一体素柱被命中的层数 > 此值才标记为致命；0=单点即致命
-        origin_z: -1.0                          # [注释修正] 体素窗口 z 下边界（odom 绝对高度）：窗口 = [origin_z, origin_z + z_voxels×z_resolution) = [0.0, 0.8) m
+        origin_z: -0.1                          # [注释修正] 体素窗口 z 下边界（odom 绝对高度）：窗口 = [origin_z, origin_z + z_voxels×z_resolution) = [0.0, 0.8) m
         unknown_threshold: 5                   # [注释修正] 本插件声明后未使用（死参数）；强度过滤见 min/max_obstacle_intensity
-        z_resolution: 0.15                     # [修正] 体素高度分辨率；覆盖高度 = z_voxels × z_resolution = 16 × 0.05 = 0.80 m
+        z_resolution: 0.1                     # [修正] 体素高度分辨率；覆盖高度 = z_voxels × z_resolution = 16 × 0.05 = 0.80 m
         z_voxels: 16                           # [修正] 硬上限 16！VoxelGrid 每列只有 1 个 uint32（低16位未知/高16位标记），
                                                #   设成 >16 会报 "can only support up to 16 z values" 并被静默 clamp 到 16，
                                                #   导致有效窗口骤减、动态障碍全部丢弃。想扩大覆盖只能增大 z_resolution。
-        min_obstacle_height: -1.0              # [注释修正] layer 级下限，作用于 odom 绝对 z（不是离地高度）；地面过滤建议交给 min_obstacle_intensity
+        min_obstacle_height: -0.1              # [注释修正] layer 级下限，作用于 odom 绝对 z（不是离地高度）；地面过滤建议交给 min_obstacle_intensity
         max_obstacle_height: 3.0               # [注释修正] layer 级上限（odom 绝对 z）；实际上限被体素窗口 0.8 m 截断，此值不生效
         min_obstacle_intensity: 0.045           # [注释修正] intensity=terrain_analysis 的相对地面高度（∈[0,0.5)）；离地 < 此值的点被当地面噪声丢弃
         max_obstacle_intensity: 1.8            # [注释修正] 强度上限；上游 intensity 恒 < vehicleHeight(0.5)，此值实际不生效
@@ -548,8 +548,8 @@ local_costmap:
           # 0.1 s 在 20 Hz 源下约 2 帧，可抗闪烁，而 ghost 长度仅 ~0.25 m（相对速度 2.5 m/s）。
           # 代价：每次 updateBounds 要处理 (persistence × 源频率) 帧点云，CPU 线性增长。
           # 移动障碍为主时不要超过 0.2，否则障碍离开后仍残留、全局图会避开“已经没人”的位置。
-          observation_persistence: 0.2
-          min_obstacle_height: -1.0              # [注释修正] 观测源级高度参数在 Nav2 中不参与过滤（Observation 无高度字段），改这里无效；真正生效的是 layer 级 0.03/2.0
+          observation_persistence: 0.3
+          min_obstacle_height: 0.0              # [注释修正] 观测源级高度参数在 Nav2 中不参与过滤（Observation 无高度字段），改这里无效；真正生效的是 layer 级 0.03/2.0
           max_obstacle_height: 1.5              # [注释修正] 同上：观测源级高度参数不生效
           obstacle_max_range: 4.0              # [注释修正] 到 base_footprint 的 3D 距离上限；需与窗口匹配（当前窗口半径 4 m）
           obstacle_min_range: 0.2              # [注释修正] 3D 距离下限：0.3 m 内直接丢弃，是碰撞盲区；可降到 0.1~0.15
@@ -560,7 +560,7 @@ local_costmap:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 5.0               # [关键修正] 原 10.0：梯度带宽只有 11 cm，且 ObstaclesCritic 会把整条带都判为“临近碰撞”
                                                # [注释修正] 代价 = 252·exp(-factor·(d - 内切半径))，内切半径 0.24（footprint 0.48 方形）
-        inflation_radius: 0.3                 # [关键修正] 原 0.35（仅比内切 0.24 宽 11 cm，几乎无梯度）→ 0.55 给出 31 cm 平滑排斥带
+        inflation_radius: 0.5                 # [关键修正] 原 0.35（仅比内切 0.24 宽 11 cm，几乎无梯度）→ 0.55 给出 31 cm 平滑排斥带
                                                # 外接半径 0.339；0.55 提供 21 cm 安全余量，MPPI 才有连续可微的避障代价
       always_send_full_costmap: False  #
 
@@ -605,7 +605,7 @@ global_costmap:
           # 规划器可能正好在空窗重规划 → 看不到移动障碍。0.1 s（20 Hz 源约 2 帧）可填补空窗。
           # 但全局图直接影响绕行路线：persistence 过大（>0.3）会让障碍“拖影”，
           # 规划器会绕开障碍已经离开的位置，出现无意义的大绕行。
-          observation_persistence: 0.1
+          observation_persistence: 0.3
           min_obstacle_height: 0.1
           max_obstacle_height: 2.0        #这个参数定义了被认为是障碍物的点云点的高度范围。机器人将忽略低于 min_obstacle_height 或高于 max_obstacle_height 的点云点，这些点通常被认为是地面、天花板或其他非障碍物。根据机器人的尺寸和环境调整这两个参数，以确保机器人能够正确地识别障碍物。
           obstacle_max_range: 8.0       # 这个参数定义了被认为是障碍物的点云点的最大距离。机器人将忽略超过此距离的点云点，这些点通常被认为是远处的物体或噪声。根据机器人的传感器范围和环境调整这个参数，以确保机器人能够正确地识别障碍物。
