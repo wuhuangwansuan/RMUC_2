@@ -1,8 +1,13 @@
-/rm_serial_driver:
+/**:
   ros__parameters:
     device_name: /dev/ttyACM0
     baud_rate: 115200
     flow_control: none
     parity: none
     stop_bits: "1"
-
+    dry_run: false
+    debug_raw_hex: false
+    # 3V3 默认锁止。只有旧系统单独运行时才可显式关闭许可检查。
+    require_motion_enable: true
+    enable_timeout_sec: 0.4
+    velocity_timeout_sec: 0.25

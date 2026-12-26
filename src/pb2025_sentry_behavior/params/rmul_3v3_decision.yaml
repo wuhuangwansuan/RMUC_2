@@ -1,0 +1,34 @@
+/**:
+  ros__parameters:
+    use_sim_time: false
+    # 三个点来自旧图，仅作示例。按现场地图替换为 [x 米, y 米, yaw 弧度]，均使用浮点数。
+    home_pose: [-0.9, -6.0, 0.0]
+    patrol_point_1: [5.7, -2.93, 0.0]
+    patrol_point_2: [2.7, -0.53, 0.0]
+
+    # 以下策略及上面的点位均支持 ros2 param set。
+    patrol_dwell_sec: 10.0            # 巡航到点停车时间，0 表示立即转向下一点
+    low_hp_threshold: 150             # 1 到此值回家，0 停车等复活
+    recover_hp_threshold: 380         # 回家途中或补给中达到此值即可出门
+    max_supply_wait_sec: 20.0         # 到家等满此时长才放宽出门条件，<=0 禁用放宽
+    min_resume_hp_after_timeout: 250  # 到时仍不够则继续等，达到即出门
+    goal_timeout_sec: 25.0            # 巡航超时换点，回家超时重试原点，<=0 关闭
+
+    # 以下为启动参数。超时按真实数据频率标定，运行中断流会锁定停车。
+    navigate_action_name: navigate_to_pose
+    global_frame: map
+    robot_base_frame: gimbal_yaw_fake
+    referee_timeout_sec: 1.0          # 比赛状态和血量分别检查，单位秒
+    tf_timeout_sec: 0.5               # 定位时间戳允许偏差，单位秒
+    goal_retry_interval_sec: 2.0      # 被拒或失败后重试间隔
+    goal_response_timeout_sec: 2.0    # 目标接收和取消等待上限
+    ignore_game_status: false         # 仅用于脱机。收到过血量后仍执行血量保护
+    use_rfid_confirm_supply: true     # 有新鲜补给 RFID 且靠近家时可提前确认
+    rfid_home_radius: 0.35            # 仅用于 RFID 辅助，到达默认依据 Action 成功
+
+    # 姿态码沿用旧树约定，需与电控核对。小陀螺始终输出零。
+    status_idle: 3
+    status_patrol_move: 3
+    status_patrol_dwell: 1
+    status_go_home: 3
+    status_supply: 3

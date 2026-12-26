@@ -5,6 +5,147 @@
 
 ![PolarBear Logo](https://raw.githubusercontent.com/SMBU-PolarBear-Robotics-Team/.github/main/.docs/image/polarbear_logo_text.png)
 
+## RMUL 3V3 实车决策
+
+本包负责双点巡航、残血回家和停车。导航由导航同学单独启动。以下命令在 `RMUC_2` 仓库根目录执行，使用 ROS 2 Humble 和默认命名空间。
+
+[实车更新与编译](#实车更新与编译) · [启动决策](#启动决策) · [停车与恢复](#停车与恢复) · [上传和合并](#上传和合并) · [串口说明](../rm_serial_driver/README.md)
+
+### 实车更新与编译
+
+上传并合入 `master` 后再更新实车。先停车并退出旧决策和串口进程，检查工作区，保存车上已有的点位和标定改动。
+
+```bash
+git status --short --branch
+```
+
+确认工作区干净后更新。仅编译当前代码时跳过这一步。
+
+```bash
+git switch master && git pull --ff-only origin master
+```
+
+编译决策、串口及所需工作区依赖。
+
+```bash
+source /opt/ros/humble/setup.bash
+PYTHONNOUSERSITE=1 MAKEFLAGS=-j4 colcon build --symlink-install \
+  --packages-up-to pb2025_sentry_behavior rm_serial_driver --parallel-workers 2
+```
+
+每个运行 ROS 命令的新终端都先加载环境。
+
+```bash
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+```
+
+### 启动决策
+
+**先换点位。** [默认配置](params/rmul_3v3_decision.yaml) 中的 `home_pose`、`patrol_point_1`、`patrol_point_2` 来自旧地图。按现场地图填写补给点、A 点和 B 点，每个点都是三个浮点数 `[x 米, y 米, yaw 弧度]`。也可以在启动命令末尾加 `params_file:=/绝对路径/场地.yaml` 指定车上的配置。
+
+导航启动后，确认能看到 Nav2 动作服务端，且 TF 时间戳持续更新。查看 TF 后按 Ctrl+C 退出。
+
+```bash
+ros2 action info /navigate_to_pose
+ros2 run tf2_ros tf2_echo map gimbal_yaw_fake
+```
+
+**下面两种启动方式只选一种。** 不要同时运行旧行为树。
+
+串口尚未启动时，按实际设备名联合启动决策和串口。
+
+```bash
+ros2 launch pb2025_sentry_behavior rmul_3v3_decision_launch.py with_serial:=true device_name:=/dev/ttyACM0
+```
+
+若已按[串口包说明](../rm_serial_driver/README.md#单独启动串口)启动驱动，只启动决策。
+
+```bash
+ros2 launch pb2025_sentry_behavior rmul_3v3_decision_launch.py
+```
+
+### 停车与恢复
+
+在另一个已加载环境的终端中，按需单独执行下列命令。
+
+| 操作 | 命令 |
+| --- | --- |
+| 人工停车并锁定 | `ros2 service call /rmul_3v3/stop std_srvs/srv/Trigger '{}'` |
+| 查看状态 | `ros2 topic echo /rmul_3v3/state --once` |
+| 查看运动许可 | `ros2 topic echo /rmul_3v3/motion_enabled --once` |
+| 排除故障后确认恢复 | `ros2 service call /rmul_3v3/resume std_srvs/srv/Trigger '{}'` |
+
+运行中比赛状态或血量中断达 1 秒、定位失效或 TF 超时达 0.5 秒，都会进入 `FAULT_STOP`。数据恢复后仍保持停车。比赛进行中、血量大于 0、数据有效且导航已就绪并完成旧目标取消后，人工确认现场安全再调用恢复。检查返回值 `success` 和 `message`。停车锁只在当前决策进程内有效。
+
+### 默认策略
+
+| 条件 | 动作 |
+| --- | --- |
+| 比赛阶段为 4，血量、定位及导航有效 | 按血量选目标。正常从 A 点开始，A、B 交替，每次到点停 10 秒 |
+| 血量 1–150 | 立即回家，途中恢复到 151–379 仍继续回家 |
+| 回家途中或补给时血量 ≥380 | 恢复巡航 |
+| 到家已满 20 秒且血量 ≥250 | 也可恢复巡航，低于 250 继续等 |
+| 血量为 0 | 进入 `DEAD_WAIT`，停车等复活。复活后低于 380 先回家 |
+| 单次导航达到 25 秒 | 巡航切下一个点，回家重试补给点 |
+
+小陀螺关闭，决策不依赖自瞄。上车前与电控核对姿态码 1、3 和裁判数据刷新频率。
+
+### 临时调参与离线联调
+
+以下坐标仅展示格式。修改当前目标会取消旧目标并重新发点。重启后重新读取 YAML。
+
+```bash
+ros2 param set /rmul_3v3_decision home_pose '[-0.9, -6.0, 0.0]'
+ros2 param set /rmul_3v3_decision patrol_point_1 '[5.7, -2.93, 0.0]'
+ros2 param set /rmul_3v3_decision patrol_point_2 '[2.7, -0.53, 0.0]'
+ros2 param set /rmul_3v3_decision patrol_dwell_sec 10.0
+```
+
+仅在与实车隔离的 ROS 域中使用下面的命令。需要模拟 Nav2 和 TF。`dry_run` 只禁用本次启动的串口，决策仍会发布导航目标和运动许可。`ignore_game_status` 跳过比赛阶段检查，首次收到血量后仍检查血量及其更新频率。
+
+```bash
+ros2 launch pb2025_sentry_behavior rmul_3v3_decision_launch.py with_serial:=true dry_run:=true ignore_game_status:=true
+```
+
+### 上传和合并
+
+在开发机仓库根目录操作。先确认当前分支为 `decision`，检查两个包内的变更和已有暂存内容。
+
+```bash
+git status --short --branch
+git add -- src/pb2025_sentry_behavior src/rm_serial_driver
+git diff --cached --stat
+git diff --cached --check
+```
+
+确认仅包含本次决策和串口改动及这两份 README，且检查通过后，提交并上传 `decision`。
+
+```bash
+test "$(git branch --show-current)" = decision &&
+git commit -m "RMUL 3V3 双点巡航、残血回家和串口停车保护" &&
+git push origin decision
+```
+
+将已上传的 `decision` 合入 `master` 并推送，最后回到 `decision`。
+
+```bash
+git fetch origin &&
+git switch master &&
+git merge --ff-only origin/master &&
+git merge --ff-only origin/decision &&
+git push origin master &&
+git switch decision
+```
+
+如果无法快进，先检查分支差异并与队友协调。不要强推。合入完成后，按[实车更新与编译](#实车更新与编译)部署。
+
+---
+
+## 原行为树使用说明
+
+以下保留原行为树的独立建仓、启动和插件参考。RMUL 3V3 使用上面的[启动决策](#启动决策)命令。原行为树没有运动许可心跳，单独使用时请查看[串口兼容说明](../rm_serial_driver/README.md#运动保护)。
+
 ## 1. Overview
 
 > 开发中，不考虑向前兼容性，仅供参考，请谨慎使用。文档可能不会及时更新以反映代码的最新变化。

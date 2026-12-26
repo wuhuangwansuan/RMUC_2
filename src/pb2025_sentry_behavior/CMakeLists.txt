@@ -31,6 +31,14 @@ ament_auto_find_build_dependencies()
 
 ament_auto_add_executable(pb2025_sentry_behavior_server src/pb2025_sentry_behavior_server.cpp)
 
+# The RMUL decision node runs independently of the behavior tree plugins.
+add_executable(rmul_3v3_decision_node src/rmul_3v3_decision_node.cpp)
+target_include_directories(rmul_3v3_decision_node PRIVATE include)
+ament_target_dependencies(rmul_3v3_decision_node
+  rclcpp rclcpp_action rcl_interfaces nav2_msgs tf2 tf2_ros
+  std_msgs example_interfaces std_srvs pb_rm_interfaces)
+install(TARGETS rmul_3v3_decision_node DESTINATION lib/${PROJECT_NAME})
+
 ament_auto_add_library(action_client SHARED
   src/pb2025_sentry_behavior_client.cpp
 )

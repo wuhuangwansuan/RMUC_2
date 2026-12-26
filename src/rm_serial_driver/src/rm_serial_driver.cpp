@@ -1,402 +1,234 @@
 #include "rm_serial_driver/rm_serial_driver.hpp"
 
-#include <tf2/LinearMath/Quaternion.h>
-
 #include <algorithm>
-#include <cstdint>
+#include <boost/asio/write.hpp>
 #include <cmath>
-#include <functional>
+#include <iomanip>
 #include <map>
-#include <memory>
-#include <rclcpp/logging.hpp>
-#include <rclcpp/qos.hpp>
-#include <rclcpp/utilities.hpp>
-#include <sensor_msgs/msg/imu.hpp>
-#include <serial_driver/serial_driver.hpp>
-#include <string>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
-#include <vector>
-
-#include "rm_serial_driver/crc.hpp"
-#include "rm_serial_driver/packet.hpp"
-
-namespace rm_serial_driver
-{
-RMSerialDriver::RMSerialDriver(const rclcpp::NodeOptions & options)
-: Node("rm_serial_driver", options),
-  owned_ctx_{new IoContext(2)},
-  serial_driver_{new drivers::serial_driver::SerialDriver(*owned_ctx_)}
-{
-  RCLCPP_INFO(get_logger(), "Start RMSerialDriver!");
-
-  getParams();
-
-  // 裁判数据发布方
-  referee_event_data_pub_ =
-    this->create_publisher<pb_rm_interfaces::msg::EventData>("referee/event_data", 10);
-  referee_game_status_pub_ =
-    this->create_publisher<pb_rm_interfaces::msg::GameStatus>("referee/game_status", 10);
-  referee_robot_status_pub_ =
-    this->create_publisher<pb_rm_interfaces::msg::RobotStatus>("referee/robot_status", 10);
-  referee_rfid_status_pub_ =
-    this->create_publisher<pb_rm_interfaces::msg::RfidStatus>("referee/rfid_status", 10);
-  received_mode_pub_ = this->create_publisher<std_msgs::msg::Int32>("/rm_serial_driver/received_robot_mode", 10);
-
-  if (dry_run_) {
-    RCLCPP_WARN(get_logger(), "RMSerialDriver is running in dry_run mode. Serial port is disabled.");
-  } else {
-    while (rclcpp::ok()) {
-      try {
-        serial_driver_->init_port(device_name_, *device_config_);
-        if (!serial_driver_->port()->is_open()) {
-          serial_driver_->port()->open();
-        }
-        receive_thread_ = std::thread(&RMSerialDriver::receiveData, this);
-        RCLCPP_INFO(get_logger(), "serial open OK!");
-        sendTestData();
-        break;
-      } catch (const std::exception & ex) {
-        RCLCPP_WARN(
-          get_logger(), "Serial port not available (%s): %s. Retrying...",
-          device_name_.c_str(), ex.what());
-        rclcpp::sleep_for(std::chrono::seconds(1));
-      }
-    }
-  }
-
-  //创建订阅方
-  //并发送速度消息到下位机
-  twist_sub_ = this->create_subscription<geometry_msgs::msg::Twist>(
-    "/cmd_vel_base_real_yaw", rclcpp::SensorDataQoS(),
-    std::bind(&RMSerialDriver::sendTwistData, this, std::placeholders::_1));
-  status_sub_ = this->create_subscription<std_msgs::msg::Int32>(
-    "/sentry_status", rclcpp::SensorDataQoS(),
-    std::bind(&RMSerialDriver::sendStatusData, this, std::placeholders::_1));
-}
-
-RMSerialDriver::~RMSerialDriver()
-{
-  if (receive_thread_.joinable()) {
-    receive_thread_.join();
-  }
-
-  if (serial_driver_->port()->is_open()) {
-    serial_driver_->port()->close();
-  }
-
-  if (owned_ctx_) {
-    owned_ctx_->waitForExit();
-  }
-}
-
-double RMSerialDriver::quaternionToRadians(const geometry_msgs::msg::Quaternion & quaternion)
-{
-  // 计算角度的弧度表示
-  double roll, pitch, yaw;
-  tf2::Quaternion tf_quaternion(quaternion.x, quaternion.y, quaternion.z, quaternion.w);
-  tf2::Matrix3x3(tf_quaternion).getRPY(roll, pitch, yaw);
-
-  return yaw;  // 这里返回yaw角度，你可以根据需要选择其他角度
-}
-
-void RMSerialDriver::receiveData()
-{
-  std::vector<uint8_t> header(1);  //unsigned int (16)
-  std::vector<uint8_t> data;
-  data.reserve(sizeof(ReceivePacket));
-
-  while (rclcpp::ok()) {
-    try {
-      serial_driver_->port()->receive(header);
-
-      if (header[0] == 0x5A) {
-        data.resize(sizeof(ReceivePacket) - 1);
-        serial_driver_->port()->receive(data);
-
-        data.insert(data.begin(), header[0]);
-        ReceivePacket packet = fromVector(data);
-        
-      // std::ostringstream oss;
-      // oss << "Raw Data: ";
-      // for (const auto &byte : data) {
-      //   oss << std::hex << std::uppercase << static_cast<int>(byte) << " ";
-      // }
-      // RCLCPP_INFO(get_logger(), "%s", oss.str().c_str());
-
-
-      bool crc_ok =
-        crc16::Verify_CRC16_Check_Sum(reinterpret_cast<const uint8_t *>(&packet), sizeof(packet));
-      if (crc_ok) {
-          pb_rm_interfaces::msg::GameStatus referee_game_status_msg;
-          referee_game_status_msg.game_progress = packet.game_process;
-          referee_game_status_msg.stage_remain_time = packet.remain_time;
-          referee_game_status_pub_->publish(referee_game_status_msg);
-
-          pb_rm_interfaces::msg::RobotStatus referee_robot_status_msg;
-
-          referee_robot_status_msg.current_hp = packet.current_hp;
-          referee_robot_status_msg.projectile_allowance_17mm = packet.projectile_allowance;
-          referee_robot_status_msg.robot_id = packet.robot_id;
-          //referee_robot_status_msg.shooter_17mm_1_barrel_heat = packet.shooter_heat;
-
-
-          referee_robot_status_pub_->publish(referee_robot_status_msg);
-
-          pb_rm_interfaces::msg::RfidStatus referee_rfid_status_msg;
-          referee_rfid_status_msg.friendly_supply_zone_non_exchange =
-            static_cast<bool>(packet.friendly_supply_zone_non_exchange);
-          referee_rfid_status_msg.friendly_supply_zone_exchange =
-            static_cast<bool>(packet.friendly_supply_zone_exchange);
-          referee_rfid_status_msg.friendly_fortress_gain_point =
-            static_cast<bool>(packet.friendly_fortress_gain_point);
-          // referee_rfid_status_msg.center_gain_point =
-          //   static_cast<bool>(packet.center_gain_point);
-          referee_rfid_status_pub_->publish(referee_rfid_status_msg);
-
-          pb_rm_interfaces::msg::EventData event_data_msg;
-          event_data_msg.base_hp = packet.base_hp;
-          event_data_msg.fortress_gain_zone = packet.fortress_status;
-
-          referee_event_data_pub_->publish(event_data_msg);
-          // RCLCPP_INFO(get_logger(),
-          //   "Robot ID: %d, Current HP: %d, Remaining Time: %d, Game Process: %d, Projectile Allowance: %d",
-          //   packet.robot_id, packet.current_hp, packet.remain_time,
-          //   packet.game_process, packet.projectile_allowance);
-        } else {
-          RCLCPP_ERROR(get_logger(), "CRC error!");
-        }
-      } else {
-        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 20, "Invalid header: %02X", header[0]);
-      }
-    } catch (const std::exception & ex) {
-      RCLCPP_ERROR_THROTTLE(
-        get_logger(), *get_clock(), 20, "Error while receiving data: %s", ex.what());
-      reopenPort();
-    }
-  }
-}
-
-void RMSerialDriver::sendTwistData(const geometry_msgs::msg::Twist::SharedPtr msg)
-{
-  try {
-    {
-      std::lock_guard<std::mutex> lock(send_mutex_);
-      latest_vx_ = static_cast<float>(msg->linear.x);
-      latest_vy_ = static_cast<float>(msg->linear.y);
-      latest_vz_ = static_cast<float>(msg->angular.z);
-    }
-
-    sendCombinedData();
-  } catch (const std::exception & ex) {
-    RCLCPP_ERROR(get_logger(), "Error while sending twist data: %s", ex.what());
-    reopenPort();
-  }
-}
-
-void RMSerialDriver::sendStatusData(const std_msgs::msg::Int32::SharedPtr status_msg)
-{
-  try {
-    const int clamped_status = std::clamp(status_msg->data, 0, 255);
-
-    if (status_msg->data != clamped_status) {
-      RCLCPP_WARN_THROTTLE(
-        get_logger(), *get_clock(), 2000,
-        "Received /sentry_status=%d out of [0,255], clamped to %d",
-        status_msg->data, clamped_status);
-    }
-
-    {
-      std::lock_guard<std::mutex> lock(send_mutex_);
-      latest_status_ = static_cast<uint8_t>(clamped_status);
-    }
-
-    std_msgs::msg::Int32 received_mode_msg;
-    received_mode_msg.data = clamped_status;
-    received_mode_pub_->publish(received_mode_msg);
-
-    sendCombinedData();
-  } catch (const std::exception & ex) {
-    RCLCPP_ERROR(get_logger(), "Error while sending status data: %s", ex.what());
-    reopenPort();
-  }
-}
-
-void RMSerialDriver::sendCombinedData()
-{
-  SendPacket packet;
-  {
-    std::lock_guard<std::mutex> lock(send_mutex_);
-    packet.vx = latest_vx_;
-    packet.vy = latest_vy_;
-    packet.vz = latest_vz_;
-    packet.status = latest_status_;
-  }
-
-  RCLCPP_INFO_THROTTLE(
-    get_logger(), *get_clock(), 1000,
-    "Send combined packet: vx=%.3f vy=%.3f vz=%.3f status=%u",
-    packet.vx, packet.vy, packet.vz, packet.status);
-
-  if (dry_run_) {
-    RCLCPP_INFO_THROTTLE(
-      get_logger(), *get_clock(), 2000,
-      "dry_run enabled, skip sending combined control data to serial.");
-    return;
-  }
-
-  if (!serial_driver_->port()->is_open()) {
-    RCLCPP_WARN_THROTTLE(
-      get_logger(), *get_clock(), 2000, "Serial port not open, skip sending control data.");
-    return;
-  }
-
-  crc16::Append_CRC16_Check_Sum(reinterpret_cast<uint8_t *>(&packet), sizeof(packet));
-  std::vector<uint8_t> data = toVector(packet);
-  serial_driver_->port()->send(data);
-}
-
-void RMSerialDriver::sendTestData()
-{
-  try {
-    SendPacket packet;
-    packet.vx = 0.0F;
-    packet.vy = 0.0F;
-    packet.vz = 0.0F;
-    packet.status = 3;
-
-    RCLCPP_INFO(
-      get_logger(), "Send test packet: vx=%.2f vy=%.2f vz=%.2f status=%u",
-      packet.vx, packet.vy, packet.vz, packet.status);
-
-    if (dry_run_) {
-      RCLCPP_INFO(get_logger(), "dry_run enabled, skip sending test data to serial.");
-      return;
-    }
-
-    if (!serial_driver_->port()->is_open()) {
-      RCLCPP_WARN(get_logger(), "Serial port not open, skip sending test data.");
-      return;
-    }
-
-    crc16::Append_CRC16_Check_Sum(reinterpret_cast<uint8_t *>(&packet), sizeof(packet));
-    std::vector<uint8_t> data = toVector(packet);
-    serial_driver_->port()->send(data);
-  } catch (const std::exception & ex) {
-    RCLCPP_ERROR(get_logger(), "Error while sending test data: %s", ex.what());
-    reopenPort();
-  }
-}
-
-void RMSerialDriver::getParams()
-{
-  using FlowControl = drivers::serial_driver::FlowControl;
-  using Parity = drivers::serial_driver::Parity;
-  using StopBits = drivers::serial_driver::StopBits;
-
-  uint32_t baud_rate{};
-  auto fc = FlowControl::NONE;
-  auto pt = Parity::NONE;
-  auto sb = StopBits::ONE;
-
-  try {
-    dry_run_ = declare_parameter<bool>("dry_run", false);
-  } catch (rclcpp::ParameterTypeException & ex) {
-    RCLCPP_ERROR(get_logger(), "The dry_run provided was invalid");
-    throw ex;
-  }
-
-  try {
-    device_name_ = declare_parameter<std::string>("device_name", "");
-  } catch (rclcpp::ParameterTypeException & ex) {
-    RCLCPP_ERROR(get_logger(), "The device name provided was invalid");
-    throw ex;
-  }
-
-  try {
-    baud_rate = declare_parameter<int>("baud_rate", 0);
-  } catch (rclcpp::ParameterTypeException & ex) {
-    RCLCPP_ERROR(get_logger(), "The baud_rate provided was invalid");
-    throw ex;
-  }
-
-  try {
-    const auto fc_string = declare_parameter<std::string>("flow_control", "");
-
-    if (fc_string == "none") {
-      fc = FlowControl::NONE;
-    } else if (fc_string == "hardware") {
-      fc = FlowControl::HARDWARE;
-    } else if (fc_string == "software") {
-      fc = FlowControl::SOFTWARE;
-    } else {
-      throw std::invalid_argument{
-        "The flow_control parameter must be one of: none, software, or hardware."};
-    }
-  } catch (rclcpp::ParameterTypeException & ex) {
-    RCLCPP_ERROR(get_logger(), "The flow_control provided was invalid");
-    throw ex;
-  }
-
-  try {
-    const auto pt_string = declare_parameter<std::string>("parity", "");
-
-    if (pt_string == "none") {
-      pt = Parity::NONE;
-    } else if (pt_string == "odd") {
-      pt = Parity::ODD;
-    } else if (pt_string == "even") {
-      pt = Parity::EVEN;
-    } else {
-      throw std::invalid_argument{"The parity parameter must be one of: none, odd, or even."};
-    }
-  } catch (rclcpp::ParameterTypeException & ex) {
-    RCLCPP_ERROR(get_logger(), "The parity provided was invalid");
-    throw ex;
-  }
-
-  try {
-    const auto sb_string = declare_parameter<std::string>("stop_bits", "");
-
-    if (sb_string == "1" || sb_string == "1.0") {
-      sb = StopBits::ONE;
-    } else if (sb_string == "1.5") {
-      sb = StopBits::ONE_POINT_FIVE;
-    } else if (sb_string == "2" || sb_string == "2.0") {
-      sb = StopBits::TWO;
-    } else {
-      throw std::invalid_argument{"The stop_bits parameter must be one of: 1, 1.5, or 2."};
-    }
-  } catch (rclcpp::ParameterTypeException & ex) {
-    RCLCPP_ERROR(get_logger(), "The stop_bits provided was invalid");
-    throw ex;
-  }
-
-  device_config_ =
-    std::make_unique<drivers::serial_driver::SerialPortConfig>(baud_rate, fc, pt, sb);
-}
-
-void RMSerialDriver::reopenPort()
-{
-  RCLCPP_WARN(get_logger(), "Attempting to reopen port");
-  try {
-    if (serial_driver_->port()->is_open()) {
-      serial_driver_->port()->close();
-    }
-    serial_driver_->port()->open();
-    RCLCPP_INFO(get_logger(), "Successfully reopened port");
-  } catch (const std::exception & ex) {
-    RCLCPP_ERROR(get_logger(), "Error while reopening port: %s", ex.what());
-    if (rclcpp::ok()) {
-      rclcpp::sleep_for(std::chrono::seconds(1));
-      reopenPort();
-    }
-  }
-}
-}  // namespace rm_serial_driver
+#include <sstream>
+#include <stdexcept>
 
 #include "rclcpp_components/register_node_macro.hpp"
 
-// Register the component with class_loader.
-// This acts as a sort of entry point, allowing the component to be discoverable when its library
-// is being loaded into a running process.
+namespace rm_serial_driver
+{
+using namespace std::chrono_literals;
+namespace
+{
+double positive(double value)
+{
+  if (!std::isfinite(value) || value <= 0.0) {
+    throw std::invalid_argument("Timeout must be finite and positive");
+  }
+  return value;
+}
+
+std::string hexDump(const uint8_t * bytes, size_t size)
+{
+  std::ostringstream stream;
+  stream << std::hex << std::setfill('0');
+  for (size_t i = 0; i < size; ++i) {
+    stream << std::setw(2) << static_cast<unsigned>(bytes[i]) << ' ';
+  }
+  return stream.str();
+}
+}  // namespace
+
+RMSerialDriver::RMSerialDriver(const rclcpp::NodeOptions & options)
+: Node("rm_serial_driver", options),
+  dry_run_(option("dry_run", false)),
+  debug_hex_(option("debug_raw_hex", false)),
+  device_(option<std::string>("device_name", "/dev/ttyACM0")),
+  guard_(option("require_motion_enable", true),
+         positive(option("enable_timeout_sec", 0.4)),
+         positive(option("velocity_timeout_sec", 0.25)))
+{
+  const int baud = option("baud_rate", 115200);
+  if (baud <= 0 || device_.empty()) {
+    throw std::invalid_argument("Invalid baud_rate or device_name");
+  }
+  baud_ = Serial::baud_rate(baud);
+  using Flow = Serial::flow_control;
+  using Parity = Serial::parity;
+  using Stop = Serial::stop_bits;
+  const std::map<std::string, Flow::type> flow{
+    {"none", Flow::none}, {"software", Flow::software}, {"hardware", Flow::hardware}};
+  const std::map<std::string, Parity::type> parity{
+    {"none", Parity::none}, {"odd", Parity::odd}, {"even", Parity::even}};
+  const std::map<std::string, Stop::type> stop{
+    {"1", Stop::one}, {"1.0", Stop::one}, {"1.5", Stop::onepointfive},
+    {"2", Stop::two}, {"2.0", Stop::two}};
+  flow_ = Flow(flow.at(option<std::string>("flow_control", "none")));
+  parity_ = Parity(parity.at(option<std::string>("parity", "none")));
+  stop_bits_ = Stop(stop.at(option<std::string>("stop_bits", "1")));
+
+  using namespace pb_rm_interfaces::msg;
+  events_ = create_publisher<EventData>("referee/event_data", 10);
+  game_ = create_publisher<GameStatus>("referee/game_status", 10);
+  robot_ = create_publisher<RobotStatus>("referee/robot_status", 10);
+  rfid_ = create_publisher<RfidStatus>("referee/rfid_status", 10);
+  mode_ = create_publisher<std_msgs::msg::Int32>("rm_serial_driver/received_robot_mode", 10);
+
+  // A status update must never refresh velocity or cause a stale packet to be resent.
+  status_sub_ = create_subscription<std_msgs::msg::Int32>(
+    "sentry_status", rclcpp::SensorDataQoS().keep_last(1),
+    [this](const std_msgs::msg::Int32 & input) {
+      std_msgs::msg::Int32 msg;
+      msg.data = std::clamp(input.data, 0, 255);
+      status_ = static_cast<uint8_t>(msg.data);
+      mode_->publish(msg);
+    });
+  twist_sub_ = create_subscription<geometry_msgs::msg::Twist>(
+    "cmd_vel_base_real_yaw", rclcpp::SensorDataQoS().keep_last(1),
+    [this](const geometry_msgs::msg::Twist & msg) {
+      guard_.setVelocity(msg.linear.x, msg.linear.y, msg.angular.z, Clock::now());
+    });
+  if (get_parameter("require_motion_enable").as_bool()) {
+    permit_sub_ = create_subscription<std_msgs::msg::Bool>(
+      "rmul_3v3/motion_enabled", 1, [this](const std_msgs::msg::Bool & msg) {
+        guard_.permit(msg.data, Clock::now());
+      });
+  } else {
+    RCLCPP_WARN(get_logger(), "Legacy mode: decision motion permission disabled");
+  }
+  if (dry_run_) {
+    RCLCPP_WARN(get_logger(), "dry_run: serial port disabled");
+  }
+  timer_ = create_wall_timer(5ms, [this]() { tick(); });
+}
+
+void RMSerialDriver::tick()
+{
+  try {
+    if (!dry_run_) {
+      if (io_.stopped()) {
+        io_.restart();
+      }
+      // Bound the work per tick even on a noisy link.
+      for (int i = 0; i < 16 && io_.poll_one() != 0; ++i) {}
+      if (!port_.is_open()) {
+        if (Clock::now() < retry_at_) {
+          return;
+        }
+        connect();
+      }
+    }
+    const auto age = Clock::now() - last_send_;
+    if (writing_ && age > 200ms) {
+      disconnect("write timeout");
+    } else if (!writing_ && age >= 20ms) {
+      send();
+    }
+  } catch (const boost::system::system_error & error) {
+    disconnect(error.what());
+  }
+}
+
+void RMSerialDriver::connect()
+{
+  port_.open(device_);
+  port_.set_option(baud_);
+  port_.set_option(Serial::character_size(8));
+  port_.set_option(flow_);
+  port_.set_option(parity_);
+  port_.set_option(stop_bits_);
+  guard_.reset();
+  decoder_ = FrameDecoder{};
+  RCLCPP_INFO(get_logger(), "Opened %s, RX 17 B, TX 16 B", device_.c_str());
+  readChunk();
+}
+
+void RMSerialDriver::disconnect(const std::string & reason)
+{
+  Error ignored;
+  port_.close(ignored);
+  writing_ = false;
+  guard_.reset();
+  retry_at_ = Clock::now() + 1s;
+  RCLCPP_WARN_THROTTLE(
+    get_logger(), *get_clock(), 2000, "Serial %s: %s, retrying", device_.c_str(), reason.c_str());
+}
+
+void RMSerialDriver::readChunk()
+{
+  port_.async_read_some(boost::asio::buffer(chunk_), [this](Error error, size_t size) {
+    if (!port_.is_open()) {
+      return;
+    }
+    if (error || size == 0) {
+      disconnect(error ? error.message() : "empty read");
+      return;
+    }
+    if (debug_hex_) {
+      RCLCPP_INFO_THROTTLE(
+        get_logger(), *get_clock(), 1000, "RX: %s", hexDump(chunk_.data(), size).c_str());
+    }
+    ReceivePacket packet{};
+    for (size_t i = 0; i < size; ++i) {
+      const auto result = decoder_.push(chunk_[i], packet);
+      if (result == FrameDecoder::Result::Ready) {
+        publish(packet);
+      } else if (result == FrameDecoder::Result::BadCrc) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Invalid CRC16, resynchronizing");
+      }
+    }
+    readChunk();
+  });
+}
+
+void RMSerialDriver::publish(const ReceivePacket & packet)
+{
+  using namespace pb_rm_interfaces::msg;
+  GameStatus game;
+  game.game_progress = packet.game_process;
+  game.stage_remain_time = packet.remain_time;
+  game_->publish(game);
+
+  RobotStatus robot;
+  robot.current_hp = packet.current_hp;
+  robot.projectile_allowance_17mm = packet.projectile_allowance;
+  robot.robot_id = packet.robot_id;
+  robot_->publish(robot);
+
+  RfidStatus rfid;
+  rfid.friendly_supply_zone_non_exchange = packet.friendly_supply_zone_non_exchange;
+  rfid.friendly_supply_zone_exchange = packet.friendly_supply_zone_exchange;
+  rfid.friendly_fortress_gain_point = packet.friendly_fortress_gain_point;
+  rfid_->publish(rfid);
+
+  EventData event;
+  event.base_hp = packet.base_hp;
+  event.fortress_gain_zone = packet.fortress_status;
+  events_->publish(event);
+  RCLCPP_INFO_THROTTLE(
+    get_logger(), *get_clock(), 1000, "RX id=%d game=%d time=%d hp=%d ammo=%d supply=%d",
+    robot.robot_id, game.game_progress, game.stage_remain_time, robot.current_hp,
+    robot.projectile_allowance_17mm,
+    rfid.friendly_supply_zone_non_exchange || rfid.friendly_supply_zone_exchange);
+}
+
+void RMSerialDriver::send()
+{
+  last_send_ = Clock::now();
+  outgoing_ = guard_.sample(status_, last_send_);
+  RCLCPP_INFO_THROTTLE(
+    get_logger(), *get_clock(), 1000, "TX vx=%.3f vy=%.3f vz=%.3f status=%d",
+    outgoing_.vx, outgoing_.vy, outgoing_.vz, outgoing_.status);
+  if (dry_run_) {
+    return;
+  }
+  crc16::Append_CRC16_Check_Sum(reinterpret_cast<uint8_t *>(&outgoing_), sizeof(outgoing_));
+  writing_ = true;
+  // async_write completes the entire frame, including any partial writes.
+  boost::asio::async_write(
+    port_, boost::asio::buffer(&outgoing_, sizeof(outgoing_)),
+    [this](Error error, size_t) {
+      writing_ = false;
+      if (error && port_.is_open()) {
+        disconnect(error.message());
+      }
+    });
+}
+}  // namespace rm_serial_driver
+
 RCLCPP_COMPONENTS_REGISTER_NODE(rm_serial_driver::RMSerialDriver)
