@@ -184,6 +184,7 @@ void RMSerialDriver::sendTwistData(const geometry_msgs::msg::Twist::SharedPtr ms
     {
       std::lock_guard<std::mutex> lock(send_mutex_);
       latest_vx_ = static_cast<float>(msg->linear.x);
+      //latest_vx_ = 0.0;
       latest_vy_ = static_cast<float>(msg->linear.y);
       latest_vz_ = static_cast<float>(msg->angular.z);
     }
