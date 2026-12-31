@@ -23,11 +23,8 @@ def parse_model_uri(uri):
     pos = tmp_uri.find('/')
     if pos == -1:
         return ''
-    # NOTE: 必须在所有搜索根目录里找“实际存在的文件”，不能只按模型名取第一个匹配的
-    # 模型目录：同名模型可能存在于多个资源包中，而优先级更高的那份可能不完整
-    # （例如只有 model.sdf，没有 meshes/），那样会把后面完整的资源遮住。
-    for tmp_dir in sdf_paths:
-        model_path = os.path.join(tmp_dir, tmp_uri)
-        if os.path.isfile(model_path):
-            return model_path
-    return ''
+    model_name = tmp_uri[0:pos]
+    model_dir_path = get_model_directory(model_name)
+    if model_dir_path == '':
+        return ''
+    return model_dir_path + tmp_uri[pos:]

@@ -41,8 +41,6 @@ RMSerialDriver::RMSerialDriver(const rclcpp::NodeOptions & options)
   referee_rfid_status_pub_ =
     this->create_publisher<pb_rm_interfaces::msg::RfidStatus>("referee/rfid_status", 10);
   received_mode_pub_ = this->create_publisher<std_msgs::msg::Int32>("/rm_serial_driver/received_robot_mode", 10);
-  sent_twist_pub_ = this->create_publisher<geometry_msgs::msg::TwistStamped>(
-    "/rm_serial_driver/sent_twist", rclcpp::SensorDataQoS());
 
   if (dry_run_) {
     RCLCPP_WARN(get_logger(), "RMSerialDriver is running in dry_run mode. Serial port is disabled.");
@@ -184,7 +182,6 @@ void RMSerialDriver::sendTwistData(const geometry_msgs::msg::Twist::SharedPtr ms
     {
       std::lock_guard<std::mutex> lock(send_mutex_);
       latest_vx_ = static_cast<float>(msg->linear.x);
-      //latest_vx_ = 0.0;
       latest_vy_ = static_cast<float>(msg->linear.y);
       latest_vz_ = static_cast<float>(msg->angular.z);
     }
@@ -253,33 +250,9 @@ void RMSerialDriver::sendCombinedData()
     return;
   }
 
-  writePacket(packet);
-}
-
-void RMSerialDriver::writePacket(SendPacket & packet)
-{
   crc16::Append_CRC16_Check_Sum(reinterpret_cast<uint8_t *>(&packet), sizeof(packet));
-  const auto data = toVector(packet);
-  if (serial_driver_->port()->send(data) != data.size()) {
-    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Incomplete serial write");
-    return;
-  }
-
-  // Host write completion only. A telemetry failure must never trigger reopenPort().
-  try {
-    if (sent_twist_pub_->get_subscription_count() == 0) {
-      return;
-    }
-    geometry_msgs::msg::TwistStamped sent;
-    sent.header.stamp = now();
-    sent.header.frame_id = "base_footprint";
-    sent.twist.linear.x = packet.vx;
-    sent.twist.linear.y = packet.vy;
-    sent.twist.angular.z = packet.vz;
-    sent_twist_pub_->publish(sent);
-  } catch (const std::exception & ex) {
-    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Serial telemetry: %s", ex.what());
-  }
+  std::vector<uint8_t> data = toVector(packet);
+  serial_driver_->port()->send(data);
 }
 
 void RMSerialDriver::sendTestData()
@@ -305,7 +278,9 @@ void RMSerialDriver::sendTestData()
       return;
     }
 
-    writePacket(packet);
+    crc16::Append_CRC16_Check_Sum(reinterpret_cast<uint8_t *>(&packet), sizeof(packet));
+    std::vector<uint8_t> data = toVector(packet);
+    serial_driver_->port()->send(data);
   } catch (const std::exception & ex) {
     RCLCPP_ERROR(get_logger(), "Error while sending test data: %s", ex.what());
     reopenPort();

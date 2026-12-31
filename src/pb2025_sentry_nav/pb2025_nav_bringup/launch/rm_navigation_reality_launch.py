@@ -65,6 +65,12 @@ def generate_launch_description():
         description="Whether run a SLAM. If True, it will disable small_gicp and send static tf (map->odom)",
     )
 
+    declare_world_cmd = DeclareLaunchArgument(
+        "world",
+        default_value="test05",
+        description="Select reality map basename, e.g. 'test05', 'testmap_01', 'testmap_02'",
+    )
+
     declare_map_yaml_cmd = DeclareLaunchArgument(
         "map",
         default_value=os.path.join(bringup_dir, "map", "reality", "GX_test_show.yaml"),
@@ -99,7 +105,7 @@ def generate_launch_description():
 
     declare_use_composition_cmd = DeclareLaunchArgument(
         "use_composition",
-        default_value="False",
+        default_value="True",
         description="Whether to use composed bringup",
     )
 
@@ -183,6 +189,13 @@ def generate_launch_description():
         )
     )
 
+    # start_merge_cloud_node = Node(
+    #     package="merge_cloud",
+    #     executable="merge_cloud_node",
+    #     name="merge_cloud_node",
+    #     output="screen",
+    #     namespace=namespace)
+
     rviz_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(launch_dir, "rviz_launch.py")),
         condition=IfCondition(use_rviz),
@@ -210,16 +223,16 @@ def generate_launch_description():
         }.items(),
     )
 
-    mapping_bootstrap_cmd = Node(
-        package="pb2025_nav_bringup",
-        executable="mapping_mission_manager",
-        name="mapping_mission_manager",
-        output="screen",
-        parameters=[
-            os.path.join(bringup_dir, "config", "reality", "mapping_bootstrap.yaml")
-        ],
-        condition=IfCondition(slam),
-    )
+    # mapping_bootstrap_cmd = Node(
+    #     package="pb2025_nav_bringup",
+    #     executable="mapping_mission_manager",
+    #     name="mapping_mission_manager",
+    #     output="screen",
+    #     parameters=[
+    #         os.path.join(bringup_dir, "config", "reality", "mapping_bootstrap.yaml")
+    #     ],
+    #     condition=IfCondition(slam),
+    # )
 
     behavior_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -237,6 +250,7 @@ def generate_launch_description():
     # Declare the launch options
     ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_slam_cmd)
+    ld.add_action(declare_world_cmd)
     ld.add_action(declare_map_yaml_cmd)
     ld.add_action(declare_prior_pcd_file_cmd)
     ld.add_action(declare_use_sim_time_cmd)
@@ -254,7 +268,7 @@ def generate_launch_description():
     ld.add_action(start_robot_state_publisher_cmd)
     ld.add_action(start_livox_ros_driver2_node)
     ld.add_action(bringup_cmd)
-    ld.add_action(mapping_bootstrap_cmd)
+    # ld.add_action(mapping_bootstrap_cmd)
     # ld.add_action(behavior_cmd)
     # ld.add_action(joy_teleop_cmd)
     ld.add_action(rviz_cmd)

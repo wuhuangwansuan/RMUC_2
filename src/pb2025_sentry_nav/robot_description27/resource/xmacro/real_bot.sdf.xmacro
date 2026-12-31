@@ -1,0 +1,143 @@
+<?xml version="1.0"?>
+<sdf version="1.7">
+    <!--
+      real_bot: 实车启动专用的「最小 TF 模型」。
+
+      用途
+      ====
+      实车不需要 Gazebo，只需要 robot_state_publisher 把导航要用的 TF 树发布出来：
+
+          base_footprint
+            ├── chassis                (fixed)
+            │     └── gimbal_yaw       (revolute, 云台 yaw)
+            │           └── gimbal_pitch (revolute, 云台 pitch)
+            ├── right_lidar            (fixed, 151 雷达)
+            └── left_lidar             (fixed, 159 雷达)
+
+      关节参数与 `simulation_robot.sdf.xmacro` 完全一致，保证仿真与实车的 TF 树同构，
+      这样同一套 nav2 参数、同一套 FAST-LIO 外参在两边都成立。
+
+      刻意删掉的内容（实车导航用不到，只会膨胀 tf_static）
+      ======================================================
+      * rplidar_a2 / industrial_camera 等传感器 link 与其 meshes
+      * 四个麦轮 link、light_indicator、speed_monitor
+      * 四块装甲板 armor_* 与 armor_support_frame_*
+      * 所有 Gazebo 插件（MecanumDrive2 / JointController / LightBarController …）
+      * 所有 <visual> / <collision>：本模型只用于生成 URDF，不做渲染与碰撞
+
+      注意
+      ====
+      1) 雷达外参是实车标定值，与 `livox_ros_driver2/launch_ROS2/rviz_MID360_launch.py`
+         里原来的静态 TF 数值一致。改外参改这里（该 launch 已不再发雷达静态 TF）。
+      2) `imu_link` 不在本文件里：它是 FAST-LIO 的 sensor_frame_id，属于虚拟帧，
+         由 `rviz_MID360_launch.py` 以 right_lidar -> imu_link 的静态 TF 发布。
+      3) 云台 yaw 高度沿用仿真值 0.16（`rm25_example_robot.def.xmacro` 里 yaw 关节
+         错用了 gimbal_pitch_height，此处照抄以保持两边同构）。若量到实车真实值，
+         直接改下面的 gimbal_yaw_height 即可，2D 导航不受影响。
+    -->
+
+    <!--property defination: 与 simulation_robot.sdf.xmacro 保持一致-->
+    <!-- 底盘（chassis）相对 base_footprint 的高度，即轮半径 -->
+    <xmacro_define_value name="chassis_height" value="0.056" />
+    <!-- gimbal_yaw 相对 chassis 的 z 轴安装偏移 -->
+    <xmacro_define_value name="gimbal_yaw_height" value="0.16" />
+    <!-- gimbal_pitch 相对 gimbal_yaw 的高度差 -->
+    <xmacro_define_value name="gimbal_pitch_height" value="0.16" />
+
+    <model name="real_bot">
+        <!-- 实车不 spawn 到 Gazebo，模型位姿保持单位变换 -->
+        <pose>0 0 0 0 0 0</pose>
+
+        <!-- ================= 根帧 ================= -->
+        <link name="base_footprint">
+            <inertial>
+                <xmacro_block name="inertia_box" m="0.01" x="0.01" y="0.01" z="0.01" />
+            </inertial>
+        </link>
+
+        <!-- ================= 底盘 ================= -->
+        <joint name="base_to_chassis" type="fixed">
+            <pose relative_to="base_footprint">0 0 ${chassis_height} 0 0 0</pose>
+            <parent>base_footprint</parent>
+            <child>chassis</child>
+        </joint>
+        <link name="chassis">
+            <inertial>
+                <xmacro_block name="inertia_box" m="15.0" x="0.36" y="0.24" z="0.13" />
+            </inertial>
+        </link>
+
+        <!-- ================= 云台 yaw ================= -->
+        <joint name="gimbal_yaw_joint" type="revolute">
+            <pose relative_to="chassis">0 0 ${gimbal_yaw_height} 0 0 0</pose>
+            <parent>chassis</parent>
+            <child>gimbal_yaw</child>
+            <axis>
+                <xyz>0 0 1</xyz>
+                <limit>
+                    <effort>100</effort>
+                    <lower>-3.14159265</lower>
+                    <upper>3.14159265</upper>
+                    <velocity>50</velocity>
+                </limit>
+            </axis>
+        </joint>
+        <link name="gimbal_yaw">
+            <inertial>
+                <pose>0 0 0.06 0 0 0</pose>
+                <xmacro_block name="inertia_cylinder" m="1.0" r="0.05" l="0.17" />
+            </inertial>
+        </link>
+
+        <!-- ================= 云台 pitch ================= -->
+        <joint name="gimbal_pitch_joint" type="revolute">
+            <pose relative_to="gimbal_yaw">0 0 ${gimbal_pitch_height} 0 0 0</pose>
+            <parent>gimbal_yaw</parent>
+            <child>gimbal_pitch</child>
+            <axis>
+                <xyz>0 1 0</xyz>
+                <limit>
+                    <effort>100</effort>
+                    <lower>-0.78539816</lower>
+                    <upper>0.56548668</upper>
+                    <velocity>50</velocity>
+                </limit>
+            </axis>
+        </joint>
+        <link name="gimbal_pitch">
+            <inertial>
+                <xmacro_block name="inertia_box" m="0.5" x="0.1" y="0.1" z="0.1" />
+            </inertial>
+        </link>
+
+        <!-- ================= 右雷达 (151) ================= -->
+        <!-- 位置取自机械图纸: x = -148.20 mm, y = -178.97 mm, z = 432.51 mm (量至光学中心) -->
+        <!-- roll / pitch 由 GX_test_show.pcd 地平面标定: 地面法向 n = [-0.807707, 0.351012, 0.473709] -->
+        <!-- yaw 为假设值 (地平面无法约束绕竖直轴旋转) -->
+        <joint name="right_lidar_joint" type="fixed">
+            <pose relative_to="base_footprint">-0.14820 -0.17897 0.43251 0.637708 0.940252 -1.0036</pose>
+            <parent>base_footprint</parent>
+            <child>right_lidar</child>
+        </joint>
+        <link name="right_lidar">
+            <inertial>
+                <xmacro_block name="inertia_cylinder" m="0.005" r="0.04" l="0.04" />
+            </inertial>
+        </link>
+
+        <!-- ================= 左雷达 (159) ================= -->
+        <!-- 由 151 安装位关于 y = 0 平面镜像: (x, -y, z), 间距 357.94 mm -->
+        <!-- 姿态镜像 rpy -> (-roll, pitch, -yaw) 后叠加两项实测修正: -->
+        <!--   +3.500 度 yaw (真实装配的相对偏航误差); 绕 base x 轴 -1.000 度 (159 点云在 +y 侧翘起) -->
+        <joint name="left_lidar_joint" type="fixed">
+            <pose relative_to="base_footprint">-0.14820 0.17897 0.43251 -0.652366 0.955467 1.052785</pose>
+            <parent>base_footprint</parent>
+            <child>left_lidar</child>
+        </joint>
+        <link name="left_lidar">
+            <inertial>
+                <xmacro_block name="inertia_cylinder" m="0.005" r="0.04" l="0.04" />
+            </inertial>
+        </link>
+    </model>
+</sdf>

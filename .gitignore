@@ -23,6 +23,3 @@ src/pb2025_sentry_nav/pb2025_robot_description/resource/models/*/meshes/
 src/pb2025_sentry_nav/pb2025_nav_bringup/pcd/**/*.pcd
 src/pb2027_rmu_gazebo_simulator/rmu_gazebo_simulator/resource/models/*/meshes/
 src/BehaviorTree.CPP/
-
-# Python bytecode from the tuning tool
-/tools/mppi_tuning/__pycache__/

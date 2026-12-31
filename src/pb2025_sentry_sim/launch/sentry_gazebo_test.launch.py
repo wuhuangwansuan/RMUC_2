@@ -19,11 +19,6 @@ def setup(context):
             'robot_name': robot, 'map': map_file,
             'cmd_vel_topic': 'sim/cmd_vel' if autonomy else 'cmd_vel',
         }.items())]
-    if autonomy:
-        nodes.append(IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(pkg, 'launch/decision_test.launch.py')),
-            launch_arguments={name: LaunchConfiguration(name) for name in
-                              ['scenario', 'groot2_port', 'map', 'log_file']}.items()))
     return nodes
 
 
