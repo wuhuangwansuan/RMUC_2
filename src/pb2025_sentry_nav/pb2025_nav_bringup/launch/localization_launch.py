@@ -133,35 +133,20 @@ def generate_launch_description():
     static_map_to_odom_tf = Node(
         package="tf2_ros",
         executable="static_transform_publisher",
-        name="static_map_to_odom_tf",
-        output="screen",
-        arguments=["0", "0", "0", "0", "0", "0", "map", "odom"],
-    )
-
-    start_static_transform_node = Node(
-        package="tf2_ros",
-        executable="static_transform_publisher",
         name="static_transform_publisher_map2odom",
         output="screen",
         arguments=[
-            "--x",
-            "0.0",
-            "--y",
-            "0.0",
-            "--z",
-            "0.0",
-            "--roll",
-            "0.0",
-            "--pitch",
-            "0.0",
-            "--yaw",
-            "0.0",
-            "--frame-id",
-            "map",
-            "--child-frame-id",
-            "odom",
+            "--x","0.0",
+            "--y","0.0",
+            "--z","0.0",
+            "--roll","0.0",
+            "--pitch","0.0",
+            "--yaw","0.0",
+            "--frame-id","map",
+            "--child-frame-id","odom",
         ],
     )
+    
     load_nodes = GroupAction(
         condition=IfCondition(PythonExpression(["not ", use_composition])),
         actions=[
@@ -175,16 +160,7 @@ def generate_launch_description():
                 parameters=[configured_params],
                 arguments=["--ros-args", "--log-level", log_level],
             ),
-            # Node(
-            #     package="small_gicp_relocalization",
-            #     executable="small_gicp_relocalization_node",
-            #     name="small_gicp_relocalization",
-            #     output="screen",
-            #     respawn=use_respawn,
-            #     respawn_delay=2.0,
-            #     parameters=[configured_params, {"prior_pcd_file": prior_pcd_file}],
-            #     arguments=["--ros-args", "--log-level", log_level],
-            # ),
+
             Node(
                 package="nav2_lifecycle_manager",
                 executable="lifecycle_manager",
@@ -249,7 +225,6 @@ def generate_launch_description():
     ld.add_action(declare_container_name_cmd)
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_log_level_cmd)
-    ld.add_action(start_static_transform_node)
 
     # Add the actions to launch all of the localiztion nodes
     ld.add_action(start_fastlio_node)

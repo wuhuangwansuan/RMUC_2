@@ -103,7 +103,6 @@ def generate_launch_description():
 
     declare_prior_pcd_file_cmd = DeclareLaunchArgument(
         "prior_pcd_file",
-        default_value=os.path.join(bringup_dir, "pcd", "scans.pcd"),
         description="Full path to prior PCD file to load",
     )
 
@@ -115,9 +114,6 @@ def generate_launch_description():
 
     declare_params_file_cmd = DeclareLaunchArgument(
         "params_file",
-        default_value=os.path.join(
-            bringup_dir, "config", "reality", "nav2_params.yaml"
-        ),
         description="Full path to the ROS2 parameters file to use for all launched nodes",
     )
 
@@ -141,7 +137,6 @@ def generate_launch_description():
 
     declare_use_robot_state_pub_cmd = DeclareLaunchArgument(
         "use_robot_state_pub",
-        default_value="True",
         description="Whether to start robot state publisher for TF tree.",
     )
 
@@ -188,16 +183,7 @@ def generate_launch_description():
                     "container_name": "nav2_container",
                 }.items(),
             ),
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(
-                    os.path.join(launch_dir, "robot_state_publisher_launch.py")
-                ),
-                condition=IfCondition(use_robot_state_pub),
-                launch_arguments={
-                    "namespace": namespace,
-                    "use_sim_time": use_sim_time,
-                }.items(),
-            ),
+
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     os.path.join(launch_dir, "slam_launch.py")

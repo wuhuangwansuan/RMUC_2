@@ -227,8 +227,8 @@ small_gicp_relocalization:
     # 粗配准模式（失去信任后重新粗配准）：先验为 FPFH + SVD 结果，不确定度较大
     # 平移标准差 [m]：粗配准误差通常 0.5 ~ 2 m
     coarse_prior_trans_std: 2.0
-    # 旋转标准差 [rad]：0.2618 rad ≈ 15°
-    coarse_prior_rot_std: 0.2618
+    # 旋转标准差 rad ≈ 15° 先不考虑yaw的判断
+    # coarse_prior_rot_std: 0.2618
 
     # ---- 守卫：内点率 ----
     # 最小内点率 = num_inliers / |source|，低于此值判定匹配点不足而拒绝
@@ -336,7 +336,7 @@ bt_navigator:
   ros__parameters:
     use_sim_time: False
     global_frame: map
-    robot_base_frame: gimbal_yaw_fake
+    robot_base_frame: gimbl_yaw_fake
     odom_topic: odometry
     bt_loop_duration: 10
     default_server_timeout: 100

@@ -519,8 +519,7 @@ void SmallGicpRelocalizationNode::performRegistration()
 
   // ===== ##2026-10-20## [RELOC-FIX] P2-2: 细配准源点云使用 fine_leaf_size =====
   source_ = small_gicp::voxelgrid_sampling_omp<
-    pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
-    *cloud_to_process, fine_leaf_size_);//downsample the accumulated_cloud to 'fine_leaf_size_' and put it into 'source_'
+    pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(*cloud_to_process, fine_leaf_size_);
 
   small_gicp::estimate_covariances_omp(*source_, num_neighbors_, num_threads_);//get covariance with 'num_threads'
 
@@ -541,27 +540,22 @@ void SmallGicpRelocalizationNode::performRegistration()
     // ===== ##2026-10-20## [RELOC-FIX] P2-2: 粗配准源点云按 coarse_leaf_size 真正降采样 =====
     // 必须与 rough_target 使用同一体素尺寸，否则两侧 FPFH 描述子的尺度不一致，
     // 匹配率极低。这里从 source_ 出发（已是 fine_leaf_size，点数远少于原始累积帧）。
-    rough_source = small_gicp::voxelgrid_sampling_omp<
-      pcl::PointCloud<pcl::PointCovariance>, pcl::PointCloud<pcl::PointXYZ>>(
+    rough_source = small_gicp::voxelgrid_sampling_omp<pcl::PointCloud<pcl::PointCovariance>, pcl::PointCloud<pcl::PointXYZ>>(
       *source_, coarse_leaf_size_, num_threads_);
 
     // ===== [RELOC-FIX] P2-2/P2-3: 粗配准失败时回退到上一可信位姿 =====
     if (rough_match()) {
-      // ===== ##2026-10-20## [RELOC-FIX] P2-2: 粗配准结果合理性守卫 =====
-      // FPFH + RANSAC 在对称 / 空旷场地偶尔给出完全错误的解，若直接作为 GICP 初值，
-      // 后续 NIS 还可能因为"自洽的错误位姿"而误接受。这里用相对上一可信位姿的
-      // 平移/旋转修正量做一道硬门限（对应参数 coarse_max_translation_delta /
-      // coarse_max_rotation_delta_deg）。
-      static constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+      // ===== 粗配准结果合理性守卫，考虑yaw轴旋转，不考虑yaw的置信度观测 =====
+      //yaw的置信度解算
+      // static constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+      // const double d_rot_deg = Eigen::AngleAxisd(delta.rotation()).angle() * kRadToDeg;
+
       const Eigen::Isometry3d delta = rough_result_t_ * previous_pose.inverse();
       const double d_trans = delta.translation().norm();
-      const double d_rot_deg = Eigen::AngleAxisd(delta.rotation()).angle() * kRadToDeg;
-      if (
-        d_trans > coarse_max_translation_delta_ || d_rot_deg > coarse_max_rotation_delta_deg_) {
-        RCLCPP_WARN(
-          this->get_logger(),
-          "[ROUGH] coarse result rejected: delta t=%.2f m (limit %.2f), r=%.1f deg (limit %.1f)",
-          d_trans, coarse_max_translation_delta_, d_rot_deg, coarse_max_rotation_delta_deg_);
+      if (d_trans > coarse_max_translation_delta_)
+      {
+        RCLCPP_WARN(this->get_logger(),"[Rough] | d_move=%.2f m | D_limit=%.2f m |",
+          d_trans, coarse_max_translation_delta_);
         prior = previous_pose;
       } else {
         prior = rough_result_t_;   // 关键：用粗配准结果作为细配准初值
@@ -569,7 +563,7 @@ void SmallGicpRelocalizationNode::performRegistration()
     } else {
       RCLCPP_WARN(
         this->get_logger(),
-        "[ROUGH] coarse registration failed, fallback to last trusted pose");
+        "[ROUGH] rough_match not successful");
       prior = previous_pose;
     }
   }
@@ -581,12 +575,13 @@ void SmallGicpRelocalizationNode::performRegistration()
   // 位姿可信后每帧只做微调，fine_max_iterations 足够。
   register_->optimizer.max_iterations = coarse_mode ? coarse_max_iterations_ : fine_max_iterations_;
 
-  auto result = register_->align(*target_, *source_, *target_tree_, prior);//计算并迭代'target'和'source'的刚体变换矩阵
+  auto result = register_->align(*target_, *source_, *target_tree_, prior);
 
   // ===== [RELOC-FIX] 用局部 accepted 表示检查结果；只有"收敛且通过"才切换状态 =====
   const bool accepted = reloc_checker(result, prior, coarse_mode);//细配准置信度检测
 
-  if (result.converged && accepted) {
+  if (result.converged && accepted)
+  {
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
       if (pose_generation_ == generation_at_start) {
@@ -597,9 +592,7 @@ void SmallGicpRelocalizationNode::performRegistration()
   } else {
     fine_trust_ = false;  // [RELOC-FIX] 失去信任，下一轮重新做粗配准
     RCLCPP_WARN(
-      this->get_logger(),
-      "Relocalization rejected (converged=%d, accepted=%d), fallback to coarse registration.",
-      result.converged, accepted);
+      this->get_logger(),"[RELOC_CHECKER] not trust| converged=%d | accepted=%d |,BACK_2_ROUGH",result.converged, accepted);
   }
 }
 
@@ -637,9 +630,7 @@ void SmallGicpRelocalizationNode::publishTransform()
   transform_stamped.transform.rotation.z = rotation.z();
   transform_stamped.transform.rotation.w = rotation.w();
 
-  RCLCPP_DEBUG(this->get_logger(),"||x:%f",translation.x());
-  RCLCPP_DEBUG(this->get_logger(),"||y:%f",translation.y());
-  RCLCPP_DEBUG(this->get_logger(),"||z:%f",translation.z());
+  RCLCPP_DEBUG(this->get_logger(),"|| x: %f | y: %f | z: %f ||",translation.x(),translation.y(),translation.z());
 
   tf_broadcaster_->sendTransform(transform_stamped);
 }

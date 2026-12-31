@@ -65,12 +65,6 @@ def generate_launch_description():
         description="Whether run a SLAM. If True, it will disable small_gicp and send static tf (map->odom)",
     )
 
-    declare_world_cmd = DeclareLaunchArgument(
-        "world",
-        default_value="test05",
-        description="Select reality map basename, e.g. 'test05', 'testmap_01', 'testmap_02'",
-    )
-
     declare_map_yaml_cmd = DeclareLaunchArgument(
         "map",
         default_value=os.path.join(bringup_dir, "map", "reality", "GX_test_show.yaml"),
@@ -189,13 +183,6 @@ def generate_launch_description():
         )
     )
 
-    # start_merge_cloud_node = Node(
-    #     package="merge_cloud",
-    #     executable="merge_cloud_node",
-    #     name="merge_cloud_node",
-    #     output="screen",
-    #     namespace=namespace)
-
     rviz_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(launch_dir, "rviz_launch.py")),
         condition=IfCondition(use_rviz),
@@ -244,15 +231,6 @@ def generate_launch_description():
             "mapping_bootstrap_enabled": slam,
         }.items(),
     )
-    
-    # joy_teleop_cmd = IncludeLaunchDescription(
-    #     PythonLaunchDescriptionSource(os.path.join(launch_dir, "joy_teleop_launch.py")),
-    #     launch_arguments={
-    #         "namespace": namespace,
-    #         "use_sim_time": use_sim_time,
-    #         "joy_config_file": params_file,
-    #     }.items(),
-    # )
 
     ld = LaunchDescription()
 
