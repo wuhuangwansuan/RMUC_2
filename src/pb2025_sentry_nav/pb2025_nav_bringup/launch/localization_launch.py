@@ -98,7 +98,6 @@ def generate_launch_description():
 
     declare_use_composition_cmd = DeclareLaunchArgument(
         "use_composition",
-        default_value="False",
         description="Use composed bringup if True",
     )
 
@@ -129,23 +128,6 @@ def generate_launch_description():
         arguments=["--ros-args", "--log-level", log_level],
         remappings=[("Odometry", "aft_mapped_to_init")],
     )
-
-    static_map_to_odom_tf = Node(
-        package="tf2_ros",
-        executable="static_transform_publisher",
-        name="static_transform_publisher_map2odom",
-        output="screen",
-        arguments=[
-            "--x","0.0",
-            "--y","0.0",
-            "--z","0.0",
-            "--roll","0.0",
-            "--pitch","0.0",
-            "--yaw","0.0",
-            "--frame-id","map",
-            "--child-frame-id","odom",
-        ],
-    )
     
     load_nodes = GroupAction(
         condition=IfCondition(PythonExpression(["not ", use_composition])),
@@ -171,6 +153,22 @@ def generate_launch_description():
                     {"use_sim_time": use_sim_time},
                     {"autostart": autostart},
                     {"node_names": lifecycle_nodes},
+                ],
+            ),
+            Node(
+                package="tf2_ros",
+                executable="static_transform_publisher",
+                name="static_transform_publisher_map2odom",
+                output="screen",
+                arguments=[
+                    "--x","0.0",
+                    "--y","0.0",
+                    "--z","0.0",
+                    "--roll","0.0",
+                    "--pitch","0.0",
+                    "--yaw","0.0",
+                    "--frame-id","map",
+                    "--child-frame-id","odom",
                 ],
             ),
         ],
@@ -230,6 +228,5 @@ def generate_launch_description():
     ld.add_action(start_fastlio_node)
     ld.add_action(load_nodes)
     ld.add_action(load_composable_nodes)
-    ld.add_action(static_map_to_odom_tf)
 
     return ld
