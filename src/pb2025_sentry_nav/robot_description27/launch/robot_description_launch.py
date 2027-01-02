@@ -23,7 +23,6 @@ def launch_setup(context: LaunchContext) -> list:
     But it is too hacky and not recommended.
     """
 
-    namespace = LaunchConfiguration("namespace")
     use_sim_time = LaunchConfiguration("use_sim_time")
     params_file = LaunchConfiguration("params_file")
     rviz_config_file = LaunchConfiguration("rviz_config_file")
@@ -50,7 +49,7 @@ def launch_setup(context: LaunchContext) -> list:
     configured_params = ParameterFile(
         RewrittenYaml(
             source_file=params_file,
-            root_key=namespace,
+            root_key="",
             param_rewrites=param_substitutions,
             convert_types=True,
         ),
@@ -101,21 +100,15 @@ def generate_launch_description():
     # Get the launch directory
     bringup_dir = get_package_share_directory("robot_description27")
 
-    declare_namespace_cmd = DeclareLaunchArgument(
-        "namespace",
-        default_value="",
-        description="Top-level namespace",
-    )
-
     declare_use_sim_time_cmd = DeclareLaunchArgument(
         "use_sim_time",
         default_value="False",
-        description="Use simulation (Gazebo) clock if true",
+        description="Use simulation time if true",
     )
 
     declare_robot_name_cmd = DeclareLaunchArgument(
         "robot_name",
-        default_value="simulation_robot",
+        default_value="real_bot",
         description="The file name of the robot xmacro to be used",
     )
 
@@ -160,7 +153,6 @@ def generate_launch_description():
     ld = LaunchDescription()
 
     # Declare the launch options
-    ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_use_sim_time_cmd)
     ld.add_action(declare_robot_name_cmd)
     ld.add_action(declare_robot_xmacro_file_cmd)

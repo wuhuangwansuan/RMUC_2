@@ -16,7 +16,7 @@
 
 int main(int argc, char **argv) {
     rclcpp::init(argc, argv);
-
+  
     pcl::console::setVerbosityLevel(pcl::console::L_ALWAYS);
 
     auto node = std::make_shared<rclcpp::Node>("rog_map_node");

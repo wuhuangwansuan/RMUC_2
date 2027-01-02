@@ -29,30 +29,14 @@ def generate_launch_description():
     bringup_dir = get_package_share_directory("pb2025_nav_bringup")
 
     # Create the launch configuration variables
-    namespace = LaunchConfiguration("namespace")
     rviz_config_file = LaunchConfiguration("rviz_config")
 
-    # Declare the launch arguments
-    declare_namespace_cmd = DeclareLaunchArgument(
-        "namespace",
-        default_value="",
-        description=(
-            "Top-level namespace. The value will be used to replace the "
-            "<robot_namespace> keyword on the RViz config file."
-        ),
-    )
-
-    declare_rviz_config_file_cmd = DeclareLaunchArgument(
-        "rviz_config",
-        default_value=os.path.join(bringup_dir, "rviz", "nav2_default_view.rviz"),
-        description="Full path to the RViz config file to use",
-    )
+    declare_rviz_config_file_cmd = DeclareLaunchArgument("rviz_config")
 
     # Launch rviz
     start_rviz_cmd = Node(
         package="rviz2",
         executable="rviz2",
-        namespace=namespace,
         arguments=["-d", rviz_config_file],
         output="screen",
         remappings=[
@@ -72,7 +56,6 @@ def generate_launch_description():
     ld = LaunchDescription()
 
     # Declare the launch options
-    ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_rviz_config_file_cmd)
 
     # Add any conditioned actions

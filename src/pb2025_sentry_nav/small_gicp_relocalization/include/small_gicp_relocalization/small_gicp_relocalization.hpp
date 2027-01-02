@@ -15,8 +15,12 @@
 #ifndef SMALL_GICP_RELOCALIZATION__SMALL_GICP_RELOCALIZATION_HPP_
 #define SMALL_GICP_RELOCALIZATION__SMALL_GICP_RELOCALIZATION_HPP_
 
+#include <condition_variable>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
@@ -43,16 +47,16 @@ class SmallGicpRelocalizationNode : public rclcpp::Node
 {
 public:
   explicit SmallGicpRelocalizationNode(const rclcpp::NodeOptions & options);
+  ~SmallGicpRelocalizationNode() override;
 
 private:
   void registeredPcdCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg);
   void loadGlobalMap(const std::string & file_name);
+  void registrationLoop();
   void performRegistration();
   void publishTransform();
   void initialPoseCallback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
-  //////////////////////////////--------------------------////////////////////////////////
-  void pointcloudAddManager(const pcl::PointCloud<pcl::PointXYZ> & origin_pointcloud_ ,const int & down_size_point_num ,float & leaf_size);
-  
+
   // ===== [RELOC-FIX] P2-2/P2-3: 粗配准改为返回成功与否，便于失败时回退 =====
   bool rough_match();
   // ===== [RELOC-FIX] 检查函数改为纯检查：先验与模式由参数传入，不再修改成员状态 =====
@@ -80,7 +84,7 @@ private:
   int coarse_max_iterations_; // 粗配准模式下 GICP 迭代上限（初值误差大，需要更多迭代）
   int fine_max_iterations_;   // 细配准（位姿已可信）模式下 GICP 迭代上限
   double coarse_max_translation_delta_;   // 粗配准结果相对上一可信位姿允许的最大平移修正 [m]
-  double coarse_max_rotation_delta_deg_;  // 粗配准结果相对上一可信位姿允许的最大旋转修正 [deg]
+
   double tf_future_offset_sec_;           // map->odom 时间戳前推量 [s]
   // ===== [RELOC-FIX] P2-2/P2-3: 粗配准参数（FPFH 搜索半径 / RANSAC 外点剔除）=====
   double fpfh_radius_;              // FPFH 特征搜索半径 [m]
@@ -135,7 +139,16 @@ private:
     register_;
 
   rclcpp::TimerBase::SharedPtr transform_timer_;
-  rclcpp::TimerBase::SharedPtr register_timer_;
+
+  // Protects accumulated_cloud_, last_scan_time_, current_scan_frame_id_,
+  // result_t_, previous_result_t_, and pose_generation_.
+  std::mutex state_mutex_;
+  uint64_t pose_generation_{0};
+
+  std::thread registration_thread_;
+  std::mutex registration_loop_mutex_;
+  std::condition_variable registration_loop_cv_;
+  bool stop_registration_{false};
 
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;

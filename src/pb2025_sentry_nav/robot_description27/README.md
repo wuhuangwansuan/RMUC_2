@@ -1,4 +1,4 @@
-# pb2025_robot_description
+# robot_description27
 
 ![PolarBear Logo](https://raw.githubusercontent.com/SMBU-PolarBear-Robotics-Team/.github/main/.docs/image/polarbear_logo_text.png)
 
@@ -12,19 +12,13 @@ SMBU PolarBear Team robot description package for RoboMaster 2025.
 
 本项目使用 [xmacro](https://github.com/gezp/xmacro) 格式描述机器人关节信息，可以更灵活的组合已有模型。
 
-当前机器人描述文件基于 [rmua19_standard_robot](https://github.com/robomaster-oss/rmoss_gz_resources/tree/humble/resource/models/rmua19_standard_robot) 进行二次编辑，加入了工业相机和激光雷达等传感器。
+当前机器人描述文件经过二次编辑，加入了工业相机和激光雷达等传感器。
 
-- [simulation_robot](./resource/xmacro/simulation_robot.sdf.xmacro)
-
-    搭载云台相机 industrial_camera 和激光雷达 rplidar_a2 和 Livox mid360，其中相机与 gimbal_pitch 轴固连，mid360 倾斜侧放与 chassis 固连。
-
-    ![sentry](https://raw.githubusercontent.com/LihanChen2004/picx-images-hosting/master/sentry_description.1sf3yc69kr.webp)
-
-    ![frames](https://raw.githubusercontent.com/LihanChen2004/picx-images-hosting/master/frames.5xaq4wriyy.webp)
+- [bot_27](./resource/xmacro/bot_27.sdf.xmacro)
 
 - [real_bot](./resource/xmacro/real_bot.sdf.xmacro)
 
-    实车启动专用的**最小 TF 模型**，关节参数与 `simulation_robot` 一致，只保留导航需要的 6 个坐标系：
+    实车启动专用的**最小 TF 模型**，关节参数与 `bot_27` 一致，只保留导航需要的 6 个坐标系：
 
     ```
     base_footprint
@@ -33,8 +27,7 @@ SMBU PolarBear Team robot description package for RoboMaster 2025.
       └── left_lidar  (fixed)
     ```
 
-    不含装甲板、相机、车轮、2D 雷达等可视化 link，也没有 Gazebo 插件，只用于 `robot_state_publisher`。
-    实车启动时由 `rm_navigation_reality_launch.py` 的 `robot_name` 参数默认选中它；仿真仍然用 `simulation_robot`。
+    不含装甲板、相机、车轮、2D 雷达等可视化 link，只用于 `robot_state_publisher`。
 
 ## 2. Quick Start
 
@@ -82,7 +75,7 @@ colcon build --symlink-install
 #### Option1: 在 RViz 中可视化机器人
 
 ```bash
-ros2 launch pb2025_robot_description robot_description_launch.py
+ros2 launch robot_description27 robot_description_launch.py
 ```
 
 #### Option2: Python API
@@ -92,8 +85,6 @@ ros2 launch pb2025_robot_description robot_description_launch.py
 > [!TIP]
 >
 > [robot_state_publisher](https://github.com/ros/robot_state_publisher) 需要传入 urdf 格式的机器人描述文件
->
-> Gazebo 仿真器 spawn robot 时，需要传入 sdf / urdf 格式的机器人描述文件
 
 感谢前辈的开源工具 [xmacro](https://github.com/gezp/xmacro) 和 [sdformat_tools](https://github.com/gezp/sdformat_tools) ，这里简述 XMacro 转 URDF 和 SDF 的示例，用于在 launch file 中生成 URDF 和 SDF 文件。
 
@@ -121,7 +112,7 @@ robot_urdf_xml = urdf_generator.to_string()
 ```bash
 source install/setup.bash
 
-xmacro4sdf src/pb2025_robot_description/resource/xmacro/simulation_robot.sdf.xmacro > src/pb2025_robot_description/resource/xmacro/simulation_robot.sdf
+xmacro4sdf src/robot_description27/resource/xmacro/bot_27.sdf.xmacro > src/robot_description27/resource/xmacro/bot_27.sdf
 ```
 
 ## 3. Subscribed Topics
@@ -152,13 +143,13 @@ None.
 
     是否使用仿真时间。
 
-- `robot_name` (str, default: "simulation_robot")
+- `robot_name` (str, default: "real_bot")
 
-    机器人 XMacro 描述文件的**名字（无需后缀）**。描述文件应位于 `package://pb2025_robot_description/resource/xmacro` 目录下。
+    机器人 XMacro 描述文件的**名字（无需后缀）**。描述文件应位于 `package://robot_description27/resource/xmacro` 目录下。
 
-- `robot_xmacro_file` (str, default: "[simulation_robot.sdf.xmacro](./resource/xmacro/simulation_robot.sdf.xmacro)")
+- `robot_xmacro_file` (str, default: "[bot_27.sdf.xmacro](./resource/xmacro/bot_27.sdf.xmacro)")
 
-    机器人 XMacro 描述文件的**绝对路径**。本参数的优先级高于 `robot_name`，即若设置了 `robot_xmacro_file`，则 `robot_name` 参数无效。若未设置 `robot_xmacro_file`，则使用 `robot_name` 参数并自动补全路径作为 `robot_xmacro_file` 的值。
+    机器人 XMacro 描述文件的**绝对路径**。
 
 - `params_file` (str, default: [robot_description.yaml](./params/robot_description.yaml))
 

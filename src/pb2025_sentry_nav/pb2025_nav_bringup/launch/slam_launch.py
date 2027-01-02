@@ -29,7 +29,6 @@ def generate_launch_description():
     bringup_dir = get_package_share_directory("pb2025_nav_bringup")
 
     # Input parameters declaration
-    namespace = LaunchConfiguration("namespace")
     params_file = LaunchConfiguration("params_file")
     use_sim_time = LaunchConfiguration("use_sim_time")
     autostart = LaunchConfiguration("autostart")
@@ -46,7 +45,7 @@ def generate_launch_description():
     configured_params = ParameterFile(
         RewrittenYaml(
             source_file=params_file,
-            root_key=namespace,
+            root_key="",
             param_rewrites=param_substitutions,
             convert_types=True,
         ),
@@ -54,44 +53,17 @@ def generate_launch_description():
     )
 
     # Declare the launch arguments
-    declare_namespace_cmd = DeclareLaunchArgument(
-        "namespace", default_value="", description="Top-level namespace"
-    )
+    declare_params_file_cmd = DeclareLaunchArgument("params_file")
 
-    declare_params_file_cmd = DeclareLaunchArgument(
-        "params_file",
-        default_value=os.path.join(
-            bringup_dir, "config", "reality", "nav2_params.yaml"
-        ),
-        description="Full path to the ROS2 parameters file to use for all launched nodes",
-    )
+    declare_use_sim_time_cmd = DeclareLaunchArgument("use_sim_time")
 
-    declare_use_sim_time_cmd = DeclareLaunchArgument(
-        "use_sim_time",
-        default_value="True",
-        description="Use simulation (Gazebo) clock if true",
-    )
+    declare_autostart_cmd = DeclareLaunchArgument("autostart")
 
-    declare_autostart_cmd = DeclareLaunchArgument(
-        "autostart",
-        default_value="True",
-        description="Automatically startup the nav2 stack",
-    )
+    declare_use_respawn_cmd = DeclareLaunchArgument("use_respawn")
 
-    declare_use_respawn_cmd = DeclareLaunchArgument(
-        "use_respawn",
-        default_value="False",
-        description="Whether to respawn if a node crashes. Applied when composition is disabled.",
-    )
+    declare_log_level_cmd = DeclareLaunchArgument("log_level")
 
-    declare_log_level_cmd = DeclareLaunchArgument(
-        "log_level", default_value="info", description="log level"
-    )
-
-    declare_origin_map_file_name_node = DeclareLaunchArgument(
-        "origin_map_file_name",default_value=os.path.join(bringup_dir, "map","origin", "test_rog_map"),
-        description= "map file to help nav when slam.",
-    )
+    declare_origin_map_file_name_node = DeclareLaunchArgument("origin_map_file_name")
 
     start_map_saver_server_cmd = Node(
         package="nav2_map_server",
@@ -151,7 +123,6 @@ def generate_launch_description():
     ld = LaunchDescription()
 
     # Declare the launch options
-    ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_params_file_cmd)
     ld.add_action(declare_use_sim_time_cmd)
     ld.add_action(declare_autostart_cmd)

@@ -6,7 +6,7 @@ from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDesc
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import Node, PushRosNamespace, SetRemap
+from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -157,13 +157,13 @@ def generate_launch_description():
         )
     )
 
-    start_ego_planner_node = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(get_package_share_directory("ego_planner"),
-                         "launch",
-                         "ego_planner_node.launch.py")
-        )
-    )
+    # start_ego_planner_node = IncludeLaunchDescription(
+    #     PythonLaunchDescriptionSource(
+    #         os.path.join(get_package_share_directory("ego_planner"),
+    #                      "launch",
+    #                      "ego_planner_node.launch.py")
+    #     )
+    # )
 
     ##//test node//#
     static_map_to_odom_tf = Node(
@@ -195,8 +195,8 @@ def generate_launch_description():
     ##//SLAM//#
     # ld.add_action(start_slam_launch_node)
     ##//SLAM//#
-    # ld.add_action(start_rog_map_node)
-    ld.add_action(start_ego_planner_node)
+    ld.add_action(start_rog_map_node)
+    # ld.add_action(start_ego_planner_node)
 
     ##//test node//#
     # ld.add_action(static_map_to_odom_tf)

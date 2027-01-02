@@ -365,12 +365,17 @@ void ROGMap::updateCallback()
 }
 
 void ROGMap::vecEVec3fToPC2(const vec_E<Vec3f>& points, sensor_msgs::msg::PointCloud2& cloud) {
-    pcl::PointCloud<pcl::PointXYZ> pcl_cloud;
+    // 输出 PointXYZI：intensity = 点相对 base_footprint（robot_state_.p）的高度差 [m]。
+    // nav2 的 IntensityVoxelLayer 需要 intensity 字段；同时可用 min_obstacle_intensity
+    // 过滤掉贴近地面/低于车体的点（负值与 0 附近的值）。
+    const float base_z = static_cast<float>(robot_state_.p.z());
+    pcl::PointCloud<pcl::PointXYZI> pcl_cloud;
     pcl_cloud.resize(points.size());
     for (long unsigned int i = 0; i < points.size(); i++) {
         pcl_cloud[i].x = static_cast<float>(points[i][0]);
         pcl_cloud[i].y = static_cast<float>(points[i][1]);
         pcl_cloud[i].z = static_cast<float>(points[i][2]);
+        pcl_cloud[i].intensity = pcl_cloud[i].z - base_z;
     }
     pcl::toROSMsg(pcl_cloud, cloud);
     cloud.header.stamp = vizStamp();

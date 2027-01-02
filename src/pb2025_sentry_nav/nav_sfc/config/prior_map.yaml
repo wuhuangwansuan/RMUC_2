@@ -5,7 +5,7 @@
 #   ros2 run nav_sfc prior_map_node --ros-args \
 #       --params-file $(ros2 pkg prefix nav_sfc)/share/nav_sfc/config/prior_map.yaml \
 #       -p enabled:=true \
-#       -p yaml_path:=/home/whws/code/RMUC_2/src/pb2025_sentry_nav/pb2025_nav_bringup/map/simulation/rmuc_2025.yaml
+#       -p yaml_path:=<map_dir>/RMUC26.yaml
 #
 # 先验地图是 planner 的可选项：enabled=false 时完全不读文件，
 # 规划器使用在线建图；enabled=true 但加载失败时只报错，不影响节点运行。

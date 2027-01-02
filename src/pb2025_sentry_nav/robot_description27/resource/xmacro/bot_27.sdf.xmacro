@@ -1,6 +1,5 @@
 <?xml version="1.0"?>
 <sdf version="1.7">
-    <!--property defination: 与 simulation_robot.sdf.xmacro 保持一致-->
     <!-- 底盘（chassis）相对 base_footprint 的高度，即轮半径 -->
     <xmacro_define_value name="chassis_height" value="0.056" />
     <!-- gimbal_yaw 相对 chassis 的 z 轴安装偏移 -->
@@ -9,7 +8,7 @@
     <xmacro_define_value name="gimbal_pitch_height" value="0.16" />
 
     <model name="real_bot">
-        <!-- 实车不 spawn 到 Gazebo，模型位姿保持单位变换 -->
+        <!-- 模型位姿保持单位变换 -->
         <pose>0 0 0 0 0 0</pose>
 
         <link name="base_footprint">

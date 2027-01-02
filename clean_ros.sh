@@ -9,10 +9,6 @@ PATTERNS=(
   "ros2 launch"
   "robot_state_publisher"
   "joint_state_publisher"
-  "ign gazebo"
-  "parameter_bridge"
-  "rmua19_robot_base"
-  "simple_competition"
   "fast_lio"
   "small_point_lio"
   "livox_ros_driver2_node"
@@ -41,7 +37,7 @@ rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_* 2>/dev/null
 echo "  删除 $n 个文件"
 
 echo "=== 结果 ==="
-left=$(pgrep -af "ros2 launch|robot_state_publisher|ign gazebo|parameter_bridge" 2>/dev/null | grep -v pgrep)
+left=$(pgrep -af "ros2 launch|robot_state_publisher" 2>/dev/null | grep -v pgrep)
 if [ -z "$left" ]; then
   echo "  无残留进程 ✓"
 else
