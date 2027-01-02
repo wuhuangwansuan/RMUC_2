@@ -118,7 +118,6 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
   this->get_parameter("coarse_max_iterations", coarse_max_iterations_);
   this->get_parameter("fine_max_iterations", fine_max_iterations_);
   this->get_parameter("coarse_max_translation_delta", coarse_max_translation_delta_);
-  this->get_parameter("coarse_max_rotation_delta_deg", coarse_max_rotation_delta_deg_);
   this->get_parameter("tf_future_offset_sec", tf_future_offset_sec_);
   // fine_leaf_size 未配置时保持旧行为（与 GICP 源点云原来的分辨率一致）  ##2026-10-20##
   if (fine_leaf_size_ <= 0.0f) {
