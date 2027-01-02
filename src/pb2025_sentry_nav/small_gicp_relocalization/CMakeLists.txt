@@ -23,20 +23,34 @@ find_package(small_gicp QUIET)
 ament_auto_find_build_dependencies()
 
 if(NOT small_gicp_FOUND)
-  # Not found, fallback to FetchContent
+  # 未找到系统安装的 small_gicp 时，使用随包自带的源码（third_party/small_gicp）构建，
+  # 不再联网 clone GitHub 仓库，远端仓库克隆后离线即可编译
   message(STATUS
-    "System-installed small_gicp not found. Attempting to fetch small_gicp via FetchContent..."
+    "System-installed small_gicp not found. Building vendored small_gicp from third_party/small_gicp..."
   )
 
-  include(FetchContent)
-  fetchcontent_declare(
-    small_gicp
-    GIT_REPOSITORY https://github.com/koide3/small_gicp.git
-    GIT_TAG "master"
-  )
+  if(NOT TARGET Eigen3::Eigen)
+    find_package(Eigen3 QUIET CONFIG)
+  endif()
+  if(NOT TARGET Eigen3::Eigen)
+    message(FATAL_ERROR "Eigen3 not found. Install libeigen3-dev (provides Eigen3::Eigen).")
+  endif()
 
-  fetchcontent_makeavailable(small_gicp)
-  # ===== [RELOC-FIX] 区分 FetchContent 与 find_package 两种来源的 target 名 =====
+  set(SMALL_GICP_VENDOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/small_gicp")
+  add_library(small_gicp STATIC
+    ${SMALL_GICP_VENDOR_DIR}/src/small_gicp/registration/registration.cpp
+    ${SMALL_GICP_VENDOR_DIR}/src/small_gicp/registration/registration_helper.cpp
+  )
+  set_target_properties(small_gicp PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_include_directories(small_gicp PUBLIC
+    $<BUILD_INTERFACE:${SMALL_GICP_VENDOR_DIR}/include>
+  )
+  target_compile_features(small_gicp PUBLIC cxx_std_17)
+  target_link_libraries(small_gicp PUBLIC
+    Eigen3::Eigen
+    OpenMP::OpenMP_CXX
+  )
+  # ===== [RELOC-FIX] 区分内置构建与 find_package 两种来源的 target 名 =====
   set(SMALL_GICP_TARGET small_gicp)
 else()
   # find_package 导出的目标带命名空间

@@ -49,7 +49,6 @@ def generate_launch_description():
     autostart = LaunchConfiguration("autostart")
     use_composition = LaunchConfiguration("use_composition")
     use_respawn = LaunchConfiguration("use_respawn")
-    use_robot_state_pub = LaunchConfiguration("use_robot_state_pub")
     log_level = LaunchConfiguration("log_level")
     origin_map_file_name = LaunchConfiguration("origin_map_file_name")
     
@@ -103,7 +102,6 @@ def generate_launch_description():
 
     declare_prior_pcd_file_cmd = DeclareLaunchArgument(
         "prior_pcd_file",
-        default_value=os.path.join(bringup_dir, "pcd", "scans.pcd"),
         description="Full path to prior PCD file to load",
     )
 
@@ -115,9 +113,6 @@ def generate_launch_description():
 
     declare_params_file_cmd = DeclareLaunchArgument(
         "params_file",
-        default_value=os.path.join(
-            bringup_dir, "config", "reality", "nav2_params.yaml"
-        ),
         description="Full path to the ROS2 parameters file to use for all launched nodes",
     )
 
@@ -129,7 +124,6 @@ def generate_launch_description():
 
     declare_use_composition_cmd = DeclareLaunchArgument(
         "use_composition",
-        default_value="True",
         description="Whether to use composed bringup",
     )
 
@@ -137,12 +131,6 @@ def generate_launch_description():
         "use_respawn",
         default_value="False",
         description="Whether to respawn if a node crashes. Applied when composition is disabled.",
-    )
-
-    declare_use_robot_state_pub_cmd = DeclareLaunchArgument(
-        "use_robot_state_pub",
-        default_value="True",
-        description="Whether to start robot state publisher for TF tree.",
     )
 
     declare_log_level_cmd = DeclareLaunchArgument(
@@ -172,9 +160,7 @@ def generate_launch_description():
                 output="screen",
             ),
             IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(
-                    os.path.join(launch_dir, "localization_launch.py")
-                ),
+                PythonLaunchDescriptionSource(os.path.join(launch_dir, "localization_launch.py")),
                 condition=IfCondition(PythonExpression(["not ", slam])),
                 launch_arguments={
                     "namespace": namespace,
@@ -188,16 +174,7 @@ def generate_launch_description():
                     "container_name": "nav2_container",
                 }.items(),
             ),
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(
-                    os.path.join(launch_dir, "robot_state_publisher_launch.py")
-                ),
-                condition=IfCondition(use_robot_state_pub),
-                launch_arguments={
-                    "namespace": namespace,
-                    "use_sim_time": use_sim_time,
-                }.items(),
-            ),
+
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     os.path.join(launch_dir, "slam_launch.py")
@@ -250,7 +227,6 @@ def generate_launch_description():
     ld.add_action(declare_autostart_cmd)
     ld.add_action(declare_use_composition_cmd)
     ld.add_action(declare_use_respawn_cmd)
-    ld.add_action(declare_use_robot_state_pub_cmd)
     ld.add_action(declare_log_level_cmd)
     ld.add_action(declare_origin_map_file_name_node)
 

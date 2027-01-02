@@ -84,7 +84,7 @@ private:
   int coarse_max_iterations_; // 粗配准模式下 GICP 迭代上限（初值误差大，需要更多迭代）
   int fine_max_iterations_;   // 细配准（位姿已可信）模式下 GICP 迭代上限
   double coarse_max_translation_delta_;   // 粗配准结果相对上一可信位姿允许的最大平移修正 [m]
-  double coarse_max_rotation_delta_deg_;  // 粗配准结果相对上一可信位姿允许的最大旋转修正 [deg]
+
   double tf_future_offset_sec_;           // map->odom 时间戳前推量 [s]
   // ===== [RELOC-FIX] P2-2/P2-3: 粗配准参数（FPFH 搜索半径 / RANSAC 外点剔除）=====
   double fpfh_radius_;              // FPFH 特征搜索半径 [m]
