@@ -548,7 +548,7 @@ local_costmap:
           # 0.1 s 在 20 Hz 源下约 2 帧，可抗闪烁，而 ghost 长度仅 ~0.25 m（相对速度 2.5 m/s）。
           # 代价：每次 updateBounds 要处理 (persistence × 源频率) 帧点云，CPU 线性增长。
           # 移动障碍为主时不要超过 0.2，否则障碍离开后仍残留、全局图会避开“已经没人”的位置。
-          observation_persistence: 0.3
+          observation_persistence: 0.2
           min_obstacle_height: 0.0              # [注释修正] 观测源级高度参数在 Nav2 中不参与过滤（Observation 无高度字段），改这里无效；真正生效的是 layer 级 0.03/2.0
           max_obstacle_height: 1.5              # [注释修正] 同上：观测源级高度参数不生效
           obstacle_max_range: 4.0              # [注释修正] 到 base_footprint 的 3D 距离上限；需与窗口匹配（当前窗口半径 4 m）
