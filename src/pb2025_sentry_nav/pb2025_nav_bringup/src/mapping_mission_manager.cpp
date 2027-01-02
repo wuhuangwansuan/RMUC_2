@@ -176,7 +176,7 @@ private:
     if (!nav_client_->wait_for_action_server(2s)) {
       RCLCPP_WARN(
         get_logger(), "%s",
-        greenLog("导航动作服务器尚未就绪，1 秒后重试发送建图引导导航点").c_str());
+        greenLog("导航动作服务器尚未就绪,1 秒后重试发送建图引导导航点").c_str());
       retry_goal_timer_ = create_wall_timer(1s, std::bind(&MappingMissionManager::retrySendGoal, this));
       return;
     }
@@ -224,7 +224,7 @@ private:
     }
 
     RCLCPP_WARN(
-      get_logger(), "建图引导导航点 %zu 返回结果码 %d，继续下一个导航点",
+      get_logger(), "建图引导导航点 %zu 返回结果码 %d,继续下一个导航点",
       goal_index_ + 1, static_cast<int>(result.code));
     ++goal_index_;
     sendNextGoal();
