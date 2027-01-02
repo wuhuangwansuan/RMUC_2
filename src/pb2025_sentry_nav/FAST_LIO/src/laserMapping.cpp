@@ -1724,8 +1724,7 @@ int main(int argc, char **argv)
     /* 2. pcd save will largely influence the real-time performences **/
     if (pcl_wait_pub->size() > 0 && pcd_save_en)
     {
-        string file_name = string("test_gx_1
-            .pcd");
+        string file_name = string("test_gx_1.pcd");
         string all_points_dir(string(string(ROOT_DIR) + "PCD/") + file_name);
         pcl::PCDWriter pcd_writer;
         cout << "current scan saved to /PCD/" << file_name << endl;
