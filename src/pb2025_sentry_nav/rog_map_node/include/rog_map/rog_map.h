@@ -123,7 +123,8 @@ namespace rog_map {
 
         void updateCallback();
 
-        static void vecEVec3fToPC2(const vec_E<Vec3f> &points, sensor_msgs::msg::PointCloud2 &cloud);
+        // 输出 PointXYZI：intensity = 该点相对 base_footprint（robot_state_.p）的 z 高度差
+        void vecEVec3fToPC2(const vec_E<Vec3f> &points, sensor_msgs::msg::PointCloud2 &cloud);
 
         void vizCallback();
     };
